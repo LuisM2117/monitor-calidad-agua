@@ -12,6 +12,7 @@ const dateLabel = iso => iso ? wall(iso).replace('T',' ') : '—';
 const lima = ms => new Date(ms - 5*3600000).toISOString().slice(0,19);
 const time = local => Date.parse(local + '-05:00');
 let data, rows = [], groups = [], page = 0, active = 'resumen', range, detailField;
+let bounds, pendingData, checking=false, version;
 const plots = new Map();
 
 function el(tag, text, cls) {
@@ -147,19 +148,28 @@ function openTab(name) {
     if(shown){ b.setAttribute('aria-current','page'); $('title').textContent=b.textContent; }
     else b.removeAttribute('aria-current');
   });
+  if(pendingData && (name==='resumen' || name==='estado')){ applyData(pendingData); return; }
   if(data) ({resumen:renderOverview,graficas:renderCharts,indicadores:renderStats,historial:renderHistory,estado:renderSystem})[name]();
 }
-function init() {
+function applyData(payload) {
+  const oldGroup=groups[Number($('group').value)];
+  pendingData=null;
+  data=payload;
   groups=data.calidad;
+  $('group').replaceChildren();
   groups.forEach((g,i)=>$('group').add(new Option(g.ensayo+' / '+g.reservorio,i)));
+  $('group').selectedIndex=Math.max(0,groups.findIndex(g=>g.ensayo===oldGroup?.ensayo && g.reservorio===oldGroup?.reservorio));
   $('group').disabled=false;
-  $('group').onchange=()=>{rows=data.mediciones.filter(match);page=0;openTab(active);};
-  const bounds=[Date.parse(data.consulta_inicio),Date.parse(data.consulta_fin_exclusivo)];
-  updateRange(...bounds);
+  bounds=[Date.parse(data.consulta_inicio),Date.parse(data.consulta_fin_exclusivo)];
+  range=bounds.slice(); $('from').value=lima(range[0]); $('to').value=lima(range[1]);
   $('source').textContent=(data.modo==='ARCHIVO_LOCAL'?'ARCHIVO LOCAL':data.modo==='PRUEBA_SINTETICA'?'PRUEBA SINTÉTICA':'THINGSPEAK')+'  /  CANAL '+data.canal;
   document.querySelector('.station').lastChild.textContent=' Canal '+data.canal;
   $('updated').textContent='Análisis exitoso · '+dateLabel(data.generado_peru)+' (Perú)';
   $('period').textContent=dateLabel(data.consulta_inicio)+' — '+dateLabel(data.consulta_fin_exclusivo)+' · Perú';
+  $('message').hidden=true; $('group').onchange();
+}
+function init() {
+  $('group').onchange=()=>{rows=data.mediciones.filter(match);page=0;openTab(active);};
   document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>openTab(b.dataset.tab));
   $('see-all').onclick=()=>openTab('graficas');
   $('bucket').onchange=renderStats;
@@ -188,10 +198,41 @@ function init() {
   for(const [file,label] of [['informe.html','Informe HTML'],['datos_limpios.csv','Mediciones CSV'],['resumen_dashboard.json','Análisis JSON'],['calidad_transmision.csv','Continuidad CSV']]){
     const a=el('a',label); a.href='datos/'+file; $('files').append(a);
   }
-  $('message').hidden=true; $('group').onchange();
 }
-fetch('datos/resumen_dashboard.json',{cache:'no-cache'}).then(response=>{
-  if(!response.ok) throw Error(); return response.json();
-}).then(payload=>{data=payload;init();}).catch(()=>{
-  $('message').hidden=false; $('message').textContent='No se pudo abrir el análisis. Sirve la carpeta del sitio por HTTP y comprueba los archivos de datos.';
-});
+async function checkPublication() {
+  if(checking || document.hidden) return;
+  checking=true;
+  try {
+    const path='datos/resumen_dashboard.json'+(data?'?v='+Math.floor(Date.now()/60000):'');
+    const marker=response=>response.headers.get('etag') || response.headers.get('last-modified');
+    if(version && data){
+      const head=await fetch(path,{method:'HEAD',cache:'no-cache'});
+      if(head.ok && marker(head)===version){
+        if(!pendingData) $('message').hidden=true;
+        return;
+      }
+    }
+    const response=await fetch(path,{cache:'no-cache'});
+    if(!response.ok) throw Error();
+    const next=await response.json();
+    if(!next.registros || !next.calidad?.length || !next.mediciones?.length) throw Error();
+    version=marker(response);
+    if(data && Date.parse(next.generado_peru)<=Date.parse(data.generado_peru)) return;
+    if(!data || active==='resumen' || active==='estado'){
+      applyData(next);
+    } else {
+      pendingData=next;
+      $('message').replaceChildren('Nueva publicación · '+dateLabel(next.generado_peru)+' (Perú) ',
+        button('Ver datos actualizados',()=>{ if($('detail').open) $('detail').close(); applyData(pendingData); }));
+      $('message').hidden=false;
+    }
+  } catch {
+    $('message').hidden=false;
+    $('message').textContent=data?'Se muestra el último análisis disponible. Se volverá a comprobar la publicación.':'No se pudo abrir el análisis. Comprueba la conexión con el sitio.';
+    if(pendingData) $('message').append(button('Ver datos actualizados',()=>{if($('detail').open) $('detail').close(); applyData(pendingData);}));
+  } finally { checking=false; }
+}
+init();
+checkPublication();
+setInterval(checkPublication,60000);
+document.addEventListener('visibilitychange',()=>{ if(!document.hidden) checkPublication(); });

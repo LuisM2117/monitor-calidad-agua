@@ -33,6 +33,8 @@ La continuidad se estima entre mensajes sucesivos del mismo grupo. Para separaci
 
 ## GitHub Actions y Pages
 
+Una pestaña visible comprueba la publicación al volver a ella y cada minuto. Resumen general y Estado del sistema incorporan los datos nuevos automáticamente. Si estás consultando una gráfica, indicadores o el historial, aparece **Ver datos actualizados** para que puedas terminar la consulta antes de cambiar de publicación. ThingSpeak recibe las transmisiones entre ejecuciones de GitHub.
+
 1. En **Settings → Secrets and variables → Actions → Repository secrets**, crea o comprueba el nombre `THINGSPEAK_READ_API_KEY`. Usa la clave de lectura del canal.
 2. En **Settings → Pages → Build and deployment → Source**, elige **GitHub Actions**.
 3. Con el workflow en la rama predeterminada, abre **Actions → Actualizar monitor de agua → Run workflow**. El trabajo `analizar` descarga los últimos siete días, calcula las salidas, coteja los datos y revisa los archivos. El trabajo `publicar` requiere que el anterior finalice correctamente. Una descarga vacía o fallida impide reemplazar el sitio anterior.
