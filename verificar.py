@@ -2,11 +2,15 @@
 import csv
 import json
 import math
+import os
 import statistics
 import sys
 from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
+from urllib.error import URLError
+from urllib.parse import urlencode
+from urllib.request import urlopen
 
 FIELDS = ('pH', 'ORP', 'Turbidez', 'Temperatura')
 
@@ -80,5 +84,34 @@ def verify(folder):
     return data
 
 
+def verify_latest(data):
+    from analizar import num, parse_time
+    channel=str(data['canal'])
+    check(channel.isascii() and channel.isdigit() and data['modo']=='DATOS_THINGSPEAK','Origen de publicación incorrecto.')
+    key=os.environ.get('THINGSPEAK_READ_API_KEY')
+    check(bool(key),'Falta la clave de lectura para verificar la última entrada.')
+    url=f'https://api.thingspeak.com/channels/{channel}/feeds/last.json?'+urlencode({'api_key':key})
+    try:
+        with urlopen(url,timeout=30) as response:
+            latest=json.load(response)
+        stamp=parse_time(latest['created_at'])
+        ident=latest['entry_id']
+        check(type(ident) is int,'ID de la última entrada incorrecto.')
+    except (URLError,OSError,TypeError,ValueError,KeyError):
+        raise ValueError('No se pudo confirmar la última entrada de ThingSpeak.') from None
+    print(f'Última entrada directa del canal {channel}: ID {ident}, {stamp.isoformat()}.')
+    if parse_time(data['consulta_inicio']) <= stamp < parse_time(data['consulta_fin_exclusivo']):
+        row=next((r for r in data['mediciones'] if r['entry_id']==ident),None)
+        check(row is not None and parse_time(row['fecha_peru'])==stamp,'La última entrada del canal falta en el intervalo publicado.')
+        for index,field in enumerate(FIELDS,1):
+            check(row[field]==num(latest.get(f'field{index}')),'Lectura distinta de la última entrada del canal.')
+        print('Hora y cuatro campos de la última entrada verificados.')
+    else:
+        print('La última entrada directa queda fuera del intervalo de esta publicación.')
+
+
 if __name__=='__main__':
-    print('Mensajes verificados:', verify(Path(sys.argv[1]))['registros'])
+    validated=verify(Path(sys.argv[1]))
+    if '--ultima-entrada' in sys.argv[2:]:
+        verify_latest(validated)
+    print('Mensajes verificados:', validated['registros'])

@@ -31,6 +31,7 @@ jobs:
         run: |
           python -c "import subprocess; from pathlib import Path; from preparar_sitio import revisar_publicacion; revisar_publicacion(Path(p) for p in subprocess.check_output(['git','ls-files','-z']).decode().split(chr(0)) if p)"
           python preparar_sitio.py --hours 168 --output _site
+          python verificar.py _site/datos --ultima-entrada
       - uses: actions/upload-pages-artifact@v4
         with:
           path: _site
