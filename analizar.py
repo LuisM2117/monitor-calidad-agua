@@ -33,25 +33,28 @@ def source(tag):
     if tag in ('INVALIDO','ERR','ERROR','ND','NO','NO_CAL','CAL?','NO_SENSOR'): return 'INVALIDO'
     return 'NO_IDENTIFICADO'
 
-def download(channel, key, start, end):
-    def fetch(a,b):
-        p={'start':a.astimezone(timezone.utc).strftime('%Y-%m-%d %H:%M:%S'), 'end':b.astimezone(timezone.utc).strftime('%Y-%m-%d %H:%M:%S'), 'timezone':'UTC','results':8000,'status':'true'}
+def download(channel, key, start, end, fresh_tail=False):
+    def fetch(a,b,limit):
+        p={'start':a.astimezone(timezone.utc).strftime('%Y-%m-%d %H:%M:%S'), 'end':b.astimezone(timezone.utc).strftime('%Y-%m-%d %H:%M:%S'), 'timezone':'UTC','results':limit,'status':'true'}
         if key: p['api_key']=key
         req=Request(f'https://api.thingspeak.com/channels/{channel}/feeds.json?'+urlencode(p), headers={'User-Agent':'MonitorAguaUNI/1.0'})
         with urlopen(req,timeout=40) as resp: data=json.load(resp)
         if not isinstance(data,dict) or not isinstance(data.get('feeds'),list): raise ValueError('Respuesta inesperada de ThingSpeak. Comprueba canal y clave de lectura.')
         f=data['feeds']
-        if len(f)>=8000:
+        if len(f)>=limit:
             if (b-a).total_seconds()<=60: raise ValueError('Consulta saturada; no se puede garantizar una descarga completa.')
             mid=a+timedelta(seconds=int((b-a).total_seconds()/2))
-            return fetch(a,mid)+fetch(mid,b)
+            return fetch(a,mid,limit)+fetch(mid,b,limit)
         return f
     all_feeds={}
     a=start
+    # ThingSpeak omite la caché en peticiones de hasta 100 registros.
+    recent=max(start,end-timedelta(minutes=10)) if fresh_tail else end
     while a<end:
-        b=min(a+timedelta(hours=24),end)
+        b=min(a+timedelta(hours=24),recent) if a<recent else end
+        limit=8000 if a<recent else 100
         print(f'Consultando {a:%d/%m %H:%M} a {b:%d/%m %H:%M} (Peru)...',flush=True)
-        for f in fetch(a,b):
+        for f in fetch(a,b,limit):
             if not isinstance(f,dict) or type(f.get('entry_id')) is not int or not f.get('created_at'):
                 raise ValueError('ThingSpeak devolvió un mensaje incompleto.')
             parse_time(f['created_at'])
@@ -258,7 +261,7 @@ def main(base_dir=None):
         elif not a.input_csv:
             if not key and not a.non_interactive: key=getpass.getpass('Pega tu Read API Key de ThingSpeak (no se muestra al escribir): ').strip()
             if not key: raise ValueError('Falta la Read API Key. El canal privado requiere esa clave.')
-            feeds=download(a.channel,key,start,end)
+            feeds=download(a.channel,key,start,end,fresh_tail=not a.end)
         out=a.output or (base_dir or Path(__file__).resolve().parent)/('PRUEBA_SINTETICA' if a.demo else 'resultados')/datetime.now(LIMA).strftime('%Y%m%d_%H%M%S_%f')
         result=analyze(feeds,start,end,a.interval,out,a.channel,a.trial,a.demo,a.public_data,bool(a.input_csv))
         print(f'Registros procesados: {result["registros"]}')
