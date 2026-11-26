@@ -1,0 +1,48 @@
+name: Actualizar monitor de agua
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '*/15 * * * *'
+
+permissions:
+  contents: read
+concurrency:
+  group: monitor-pages
+  cancel-in-progress: false
+
+jobs:
+  analizar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: python -m pip install -r requirements-site.txt
+      - name: Revisar fuentes y generar el sitio
+        env:
+          THINGSPEAK_READ_API_KEY: ${{ secrets.THINGSPEAK_READ_API_KEY }}
+          THINGSPEAK_CHANNEL_ID: '3592424'
+        run: |
+          python -c "import subprocess; from pathlib import Path; from preparar_sitio import revisar_publicacion; revisar_publicacion(Path(p) for p in subprocess.check_output(['git','ls-files','-z']).decode().split(chr(0)) if p)"
+          python preparar_sitio.py --hours 168 --output _site
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+  publicar:
+    needs: analizar
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4

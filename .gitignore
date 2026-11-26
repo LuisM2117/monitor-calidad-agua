@@ -1,0 +1,14 @@
+*
+!.gitignore
+!README.md
+!analizar.py
+!preparar_sitio.py
+!verificar.py
+!requirements*.txt
+!web/
+!web/index.html
+!web/app.js
+!web/estilo.css
+!.github/
+!.github/workflows/
+!.github/workflows/pages.yml

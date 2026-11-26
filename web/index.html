@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0d3544">
+  <title>Observatorio del agua · UNI</title>
+  <link rel="stylesheet" href="estilo.css">
+  <script defer src="plotly.min.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <header><div class="wrap mast"><strong class="brand">UNI</strong><span>Universidad Nacional de Ingeniería<br><b>Monitoreo de calidad del agua</b></span><span class="station">ESP32 <i></i> Canal 3592424</span></div></header>
+  <nav aria-label="Secciones"><div class="wrap tabs">
+    <button data-tab="resumen" aria-current="page">Resumen general</button>
+    <button data-tab="graficas">Gráficas</button><button data-tab="indicadores">Indicadores</button>
+    <button data-tab="historial">Historial de mediciones</button><button data-tab="estado">Estado del sistema</button>
+  </div></nav>
+  <main class="wrap">
+    <div class="heading"><div><p class="eyebrow" id="source">ESTACIÓN DE MONITOREO</p><h1 id="title">Resumen general</h1><p id="period"></p></div>
+    <label>Ensayo / reservorio<select id="group" disabled aria-label="Ensayo y reservorio"></select></label></div>
+    <p role="status" id="message">Cargando mediciones…</p>
+    <section id="resumen" aria-label="Resumen general">
+      <div class="cards" id="cards"></div>
+      <article class="panel"><div class="panel-head"><div><p class="eyebrow">SERIE TEMPORAL</p><h2>Evolución del pH</h2></div><button id="see-all">Ver cuatro gráficas</button></div><div id="overview-plot" class="plot"></div></article>
+      <div class="facts" id="facts"></div>
+    </section>
+    <section id="graficas" hidden>
+      <form id="filter" class="panel controls"><label>Inicio · Perú<input type="datetime-local" id="from" step="1" required></label><label>Fin exclusivo · Perú<input type="datetime-local" id="to" step="1" required></label><button class="primary">Aplicar intervalo</button>
+      <div class="quick" id="quick" aria-label="Periodos hasta el final de la consulta"></div></form>
+      <p id="range-status" role="status"></p><div class="charts" id="charts"></div>
+    </section>
+    <section id="indicadores" hidden><div class="panel"><div class="panel-head"><h2>Estadísticos por procedencia</h2><label>Agrupación<select id="bucket"><option value="global">Global</option><option value="horario">Horaria</option><option value="diario">Diaria</option></select></label></div><div class="scroll" id="stats"></div></div></section>
+    <section id="historial" hidden><div class="panel"><div class="panel-head"><h2>Mensajes recibidos</h2><button id="history-csv">Descargar CSV del grupo</button></div><div class="scroll" id="records"></div><div class="pager"><button id="prev">Anterior</button><span id="page"></span><button id="next">Siguiente</button></div></div></section>
+    <section id="estado" hidden><div class="panel"><h2>Continuidad de transmisión</h2><div id="system" class="facts"></div><p>La pérdida se estima entre mensajes del mismo grupo cuando su separación supera 1,5 veces el intervalo nominal. El canal registra transmisiones y permite observar huecos en la serie.</p></div><div class="panel"><h2>Archivos del análisis completo</h2><div id="files" class="downloads"></div></div></section>
+    <dialog id="detail"><div class="panel-head"><h2 id="detail-title"></h2><button id="close">Cerrar</button></div><div class="plot large" id="detail-plot"></div><button id="detail-csv">CSV del intervalo visible</button></dialog>
+  </main>
+  <footer><div class="wrap"><span>Universidad Nacional de Ingeniería · Perú</span><span id="updated"></span></div></footer>
+</body>
+</html>

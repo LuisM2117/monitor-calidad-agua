@@ -1,0 +1,41 @@
+# Monitor de calidad del agua
+
+Analizador y dashboard del prototipo ESP32 de la Universidad Nacional de Ingeniería del Perú. El canal 3592424 transmite pH filtrado, ORP en mV, turbidez en NTU y temperatura en °C. El firmware declara la procedencia de cada campo. En el montaje actual, pH y temperatura provienen de sensores y ORP y turbidez de potenciómetros.
+
+## Análisis local
+
+Desde esta carpeta, con Python 3.10 o superior, instala las dependencias dentro de un entorno virtual.
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-site.txt
+.\.venv\Scripts\python.exe analizar.py
+```
+
+El menú ofrece 30 minutos, 1 hora, 6 horas, 24 horas, 7 días o fechas exactas. Introduce la Read API Key en el diálogo oculto de la consola. También puedes inyectarla mediante la variable de entorno `THINGSPEAK_READ_API_KEY`. El resultado incluye informe HTML, gráficas PNG, CSV y JSON.
+
+```powershell
+.\.venv\Scripts\python.exe analizar.py --non-interactive --hours 6
+.\.venv\Scripts\python.exe analizar.py --non-interactive --start "2026-11-26 13:00:00" --end "2026-11-26 14:00:00"
+.\.venv\Scripts\python.exe preparar_sitio.py --input-csv datos_limpios.csv --output vista
+python -m http.server 8000 --bind localhost --directory vista
+```
+
+Abre [el dashboard local](http://localhost:8000). Para construirlo con una descarga nueva, usa `preparar_sitio.py --hours 168 --output vista_nueva` con la variable de entorno configurada. Cada construcción escribe en una carpeta nueva. Plotly se sirve junto al sitio.
+
+## Interpretación y exportación
+
+Los intervalos incluyen el inicio y excluyen el fin. Las fechas sin zona horaria se interpretan en hora de Perú (UTC−5). El promedio, los extremos y sus horas se calculan por ensayo, reservorio, variable y procedencia. En caso de empate se informa la primera hora del extremo. Las etiquetas desconocidas se mantienen separadas. Los valores inválidos se conservan en el historial y se excluyen de los estadísticos.
+
+En Gráficas, el periodo rápido termina al final de la consulta publicada. Puede seleccionarse un intervalo exacto, ampliar una variable, arrastrar para hacer zoom, elegir la mano para desplazarse y descargar el PNG o los datos del intervalo visible. Las demás pestañas resumen el periodo completo del grupo. El reloj de la última transmisión y el de la última generación son independientes.
+
+La continuidad se estima entre mensajes sucesivos del mismo grupo. Para separaciones mayores que 1,5 intervalos nominales, se redondea el cociente separación/intervalo al entero más cercano y se descuenta el mensaje recibido. La suma aproxima las transmisiones omitidas. Un hueco puede deberse a adquisición, enlace o indisponibilidad de la estación. Los resultados describen las lecturas del prototipo.
+
+## GitHub Actions y Pages
+
+1. En **Settings → Secrets and variables → Actions → Repository secrets**, crea o comprueba el nombre `THINGSPEAK_READ_API_KEY`. Usa la clave de lectura del canal.
+2. En **Settings → Pages → Build and deployment → Source**, elige **GitHub Actions**.
+3. Con el workflow en la rama predeterminada, abre **Actions → Actualizar monitor de agua → Run workflow**. El trabajo `analizar` descarga los últimos siete días, calcula las salidas, coteja los datos y revisa los archivos. El trabajo `publicar` requiere que el anterior finalice correctamente. Una descarga vacía o fallida impide reemplazar el sitio anterior.
+4. Consulta la URL confirmada en el entorno `github-pages` del trabajo de despliegue. El cron inicial es `*/15 * * * *` (UTC). Modifica ese valor en `.github/workflows/pages.yml` para cambiar la frecuencia. El planificador de GitHub puede retrasar el inicio de una ejecución.
+
+Sólo se versionan las fuentes incluidas en la lista de `.gitignore`. El artefacto del sitio contiene mediciones, tiempos y estadísticos. Los nombres de ensayos y reservorios se sustituyen por identificadores asignados dentro de cada publicación y se excluye el texto libre de estado. La clave de lectura se utiliza sólo durante la descarga.
