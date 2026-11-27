@@ -1,6 +1,12 @@
 name: Actualizar monitor de agua
+run-name: ${{ inputs.scheduled_at && format('Programado externamente · {0}', inputs.scheduled_at) || 'Actualizar monitor de agua' }}
 on:
   workflow_dispatch:
+    inputs:
+      scheduled_at:
+        description: Hora UTC de la ejecución programada. Dejar vacío para una ejecución manual.
+        type: string
+        required: false
   schedule:
     - cron: '8,23,38,53 * * * *'
 
