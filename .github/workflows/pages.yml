@@ -2,7 +2,7 @@ name: Actualizar monitor de agua
 on:
   workflow_dispatch:
   schedule:
-    - cron: '7,22,37,52 * * * *'
+    - cron: '8,23,38,53 * * * *'
 
 permissions:
   contents: read

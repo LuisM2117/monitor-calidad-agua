@@ -38,6 +38,10 @@ Una pestaña visible comprueba la publicación al volver a ella y cada minuto. R
 1. En **Settings → Secrets and variables → Actions → Repository secrets**, crea o comprueba el nombre `THINGSPEAK_READ_API_KEY`. Usa la clave de lectura del canal.
 2. En **Settings → Pages → Build and deployment → Source**, elige **GitHub Actions**.
 3. Con el workflow en la rama predeterminada, abre **Actions → Actualizar monitor de agua → Run workflow**. El trabajo `analizar` descarga los últimos siete días, calcula las salidas, coteja los datos y revisa los archivos. El trabajo `publicar` requiere que el anterior finalice correctamente. Una descarga vacía o fallida impide reemplazar el sitio anterior.
-4. Consulta la URL confirmada en el entorno `github-pages` del trabajo de despliegue. El cron `7,22,37,52 * * * *` solicita una actualización cada 15 minutos (UTC). Modifica ese valor en `.github/workflows/pages.yml` para cambiar la frecuencia. El planificador de GitHub puede retrasar el inicio de una ejecución.
+4. En **Actions → Actualizar monitor de agua**, comprueba las ejecuciones con evento `schedule` en `main`. El cron `8,23,38,53 * * * *` solicita una ejecución cada 15 minutos. Anota las horas de varias ejecuciones consecutivas y comprueba que `publicar` finalice correctamente. GitHub puede retrasar u omitir ejecuciones programadas.
+
+Cada ejecución vuelve a consultar siete días por fecha de adquisición. Si una consulta alcanza el límite de ThingSpeak, se divide en intervalos más pequeños. Los resultados se deduplican por ID y se ordenan por la fecha original. Los registros de Bulk-Write aparecen en su fecha de adquisición si todavía está dentro de la ventana y ThingSpeak ya los devuelve. Los tramos históricos pueden reflejar la caché del canal.
+
+**Último mensaje** indica la fecha de adquisición del grupo seleccionado. **Análisis exitoso** indica cuándo se generaron los datos. La hora real de publicación figura en el trabajo `publicar`. La pestaña visible comprueba si hay una publicación nueva cada minuto.
 
 Sólo se versionan las fuentes incluidas en la lista de `.gitignore`. El artefacto del sitio contiene mediciones, tiempos y estadísticos. Los nombres de ensayos y reservorios se sustituyen por identificadores asignados dentro de cada publicación y se excluye el texto libre de estado. La clave de lectura se utiliza sólo durante la descarga.

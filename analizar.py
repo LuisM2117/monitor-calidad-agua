@@ -30,7 +30,7 @@ def tags(s):
 def source(tag):
     if tag == 'REAL': return 'REAL'
     if tag in ('SIM','DEMO'): return 'SIM'
-    if tag in ('INVALIDO','ERR','ERROR','ND','NO','NO_CAL','CAL?','NO_SENSOR'): return 'INVALIDO'
+    if tag in ('INVALIDO','ERR','ERROR','ESP','ND','NO','NO_CAL','CAL?','NO_SENSOR'): return 'INVALIDO'
     return 'NO_IDENTIFICADO'
 
 def download(channel, key, start, end, fresh_tail=False):
@@ -42,7 +42,8 @@ def download(channel, key, start, end, fresh_tail=False):
         if not isinstance(data,dict) or not isinstance(data.get('feeds'),list): raise ValueError('Respuesta inesperada de ThingSpeak. Comprueba canal y clave de lectura.')
         f=data['feeds']
         if len(f)>=limit:
-            if (b-a).total_seconds()<=60: raise ValueError('Consulta saturada; no se puede garantizar una descarga completa.')
+            if (b-a).total_seconds() < 2:
+                raise ValueError('Consulta saturada; no se puede garantizar una descarga completa.')
             mid=a+timedelta(seconds=int((b-a).total_seconds()/2))
             return fetch(a,mid,limit)+fetch(mid,b,limit)
         return f
@@ -57,9 +58,12 @@ def download(channel, key, start, end, fresh_tail=False):
         for f in fetch(a,b,limit):
             if not isinstance(f,dict) or type(f.get('entry_id')) is not int or not f.get('created_at'):
                 raise ValueError('ThingSpeak devolvió un mensaje incompleto.')
-            parse_time(f['created_at'])
+            stamp=parse_time(f['created_at'])
+            if not start <= stamp < end: continue
             ident=f['entry_id']
-            all_feeds[ident]=f
+            previous=all_feeds.setdefault(ident,f)
+            if previous != f:
+                raise ValueError('ThingSpeak devolvió contenido distinto para el mismo ID.')
         a=b
     return list(all_feeds.values())
 
