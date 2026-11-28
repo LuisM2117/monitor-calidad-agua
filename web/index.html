@@ -27,7 +27,9 @@
     </section>
     <section id="graficas" hidden>
       <form id="filter" class="panel controls"><label>Inicio · Perú<input type="datetime-local" id="from" step="1" required></label><label>Fin exclusivo · Perú<input type="datetime-local" id="to" step="1" required></label><button class="primary">Aplicar intervalo</button>
-      <div class="quick" id="quick" aria-label="Periodos hasta el final de la consulta"></div></form>
+      <div class="quick" id="quick" aria-label="Periodos hasta el final de la consulta"></div>
+      <label>Continuidad de las gráficas<select id="continuity"><option value="real" selected>Continuidad real</option><option value="connected">Línea conectada</option></select></label></form>
+      <p id="gap-note" hidden>Los tramos discontinuos unen lecturas válidas de la misma procedencia. Entre sus extremos no hay mediciones.</p>
       <p id="range-status" role="status"></p><div class="charts" id="charts"></div>
     </section>
     <section id="indicadores" hidden><div class="panel"><div class="panel-head"><h2>Estadísticos por procedencia</h2><label>Agrupación<select id="bucket"><option value="global">Global</option><option value="horario">Horaria</option><option value="diario">Diaria</option></select></label></div><div class="scroll" id="stats"></div></div></section>

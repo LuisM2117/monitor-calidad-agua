@@ -29,6 +29,8 @@ Los intervalos incluyen el inicio y excluyen el fin. Las fechas sin zona horaria
 
 En Gráficas, el periodo rápido termina al final de la consulta publicada. Puede seleccionarse un intervalo exacto, ampliar una variable, arrastrar para hacer zoom, elegir la mano para desplazarse y descargar el PNG o los datos del intervalo visible. Las demás pestañas resumen el periodo completo del grupo. El reloj de la última transmisión y el de la última generación son independientes.
 
+El selector de continuidad se aplica a las cuatro gráficas y a sus vistas ampliadas. **Continuidad real** es el modo inicial y deja abiertos los huecos superiores a 1,5 veces el intervalo nominal (45 s con muestras de 30 s). **Línea conectada** dibuja un tramo discontinuo entre los extremos válidos de la misma procedencia. Las lecturas inválidas y los cambios de procedencia mantienen el corte. El CSV de la vista conserva las filas recibidas, incluidas las marcadas como inválidas, y el CSV del historial conserva todas las filas del grupo.
+
 La continuidad se estima entre mensajes sucesivos del mismo grupo. Para separaciones mayores que 1,5 intervalos nominales, se redondea el cociente separación/intervalo al entero más cercano y se descuenta el mensaje recibido. La suma aproxima las transmisiones omitidas. Un hueco puede deberse a adquisición, enlace o indisponibilidad de la estación. Los resultados describen las lecturas del prototipo.
 
 ## GitHub Actions y Pages
