@@ -71,32 +71,32 @@ function exportChart(id, field) {
 }
 function draw(id, field, list, bounds, connected=false, view) {
   const key=field.name+'_origen';
-  const origins=[...new Set(list.filter(r=>valid(r,field)).map(r=>r[key]))];
-  const traces=origins.flatMap(origin=>{
-    const x=[], y=[], gapX=[], gapY=[];
-    let previous;
-    for (const r of list) {
-      const stamp=Date.parse(r.fecha_peru);
-      const date=wall(r.fecha_peru);
-      const value=r[key]===origin && valid(r,field) ? r[field.name] : null;
-      if(previous && stamp-previous.stamp>1500*data.intervalo_nominal_s) {
-        x.push(date); y.push(null);
-        if(connected && previous.value!==null && value!==null) {
-          gapX.push(previous.date,date,null);
-          gapY.push(previous.value,value,null);
-        }
+  const readings=new Map(), gapX=[], gapY=[];
+  let previous, missing=false;
+  for (const r of list) {
+    if(!valid(r,field)) { missing=true; continue; }
+    const stamp=Date.parse(r.fecha_peru), date=wall(r.fecha_peru), origin=r[key], value=r[field.name];
+    if(!readings.has(origin)) readings.set(origin,{x:[],y:[]});
+    const {x,y}=readings.get(origin);
+    if(previous) {
+      const sameOrigin=previous.origin===origin;
+      const gap=missing || stamp-previous.stamp>1500*data.intervalo_nominal_s;
+      if(x.length && (gap || !sameOrigin)) { x.push(null); y.push(null); }
+      if(connected && gap && sameOrigin) {
+        gapX.push(previous.date,date,null);
+        gapY.push(previous.value,value,null);
       }
-      x.push(date); y.push(value);
-      previous={stamp,date,value};
     }
-    const readings={x,y,type:'scatter',mode:'lines+markers',connectgaps:false,name:origin,legendgroup:origin,
-      line:{color:field.color,width:1.7,dash:origin==='SIM'?'dot':'solid'},marker:{size:3},
-      hovertemplate:'%{x|%d/%m/%Y %H:%M:%S} · Perú<br>%{y} '+field.unit+'<extra>'+origin+'</extra>'};
-    if(!gapX.length) return [readings];
-    return [readings,{x:gapX,y:gapY,type:'scatter',mode:'lines',connectgaps:false,
-      name:origin+' · sin datos',legendgroup:origin,hoverinfo:'skip',
-      line:{color:field.color,width:1.7,dash:origin==='SIM'?'dashdot':'dash'}}];
-  });
+    x.push(date); y.push(value);
+    previous={stamp,date,origin,value};
+    missing=false;
+  }
+  const traces=[...readings].map(([origin,points])=>({...points,type:'scatter',mode:'lines+markers',
+    connectgaps:false,name:origin,
+    line:{color:field.color,width:1.7,dash:'solid'},marker:{size:3,symbol:origin==='SIM'?'diamond':'circle'},
+    hovertemplate:'%{x|%d/%m/%Y %H:%M:%S} · Perú<br>%{y} '+field.unit+'<extra>'+origin+'</extra>'}));
+  if(gapX.length) traces.push({x:gapX,y:gapY,type:'scatter',mode:'lines',connectgaps:false,
+    name:'Sin datos',hoverinfo:'skip',line:{color:'#6b7280',width:1,dash:'dash'}});
   const layout={margin:{l:58,r:18,t:18,b:55},paper_bgcolor:'#fff',plot_bgcolor:'#fff',
     font:{family:'Segoe UI, sans-serif',color:'#284852'},showlegend:true,legend:{orientation:'h',y:1.15},
     dragmode:view?.dragmode??'zoom',xaxis:{type:'date',title:{text:'Hora de Perú'},
@@ -194,12 +194,15 @@ function init() {
   $('continuity').onchange=()=>{if(data) renderCharts(true);};
   $('prev').onclick=()=>{page--;renderHistory();}; $('next').onclick=()=>{page++;renderHistory();};
   $('history-csv').onclick=()=>downloadCSV(rows,['entry_id','fecha_peru','ensayo','reservorio',...fields.flatMap(f=>[f.name,f.name+'_origen'])],'historial.csv');
+  $('detail-gap-note').textContent=$('gap-note').textContent;
   fields.forEach((field,i)=>{
     const box=el('article',undefined,'panel'), head=el('div',undefined,'panel-head'), graph=el('div',undefined,'plot');
     graph.id='plot-'+i;
     head.append(el('h2',field.name+' · '+field.unit),button('Ampliar',()=>{
+      const connected=connectIntervals();
+      $('detail-gap-note').hidden=!connected;
       detailField=field; $('detail-title').textContent=field.name+' · '+field.unit; $('detail').showModal();
-      draw('detail-plot',field,selected(),$(graph.id).layout.xaxis.range,connectIntervals());
+      draw('detail-plot',field,selected(),$(graph.id).layout.xaxis.range,connected);
     }));
     box.append(head,graph,button('CSV del intervalo visible',()=>exportChart(graph.id,field))); $('charts').append(box);
   });
