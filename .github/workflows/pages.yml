@@ -7,8 +7,6 @@ on:
         description: Hora UTC de la ejecución programada. Dejar vacío para una ejecución manual.
         type: string
         required: false
-  schedule:
-    - cron: '8,23,38,53 * * * *'
 
 permissions:
   contents: read
