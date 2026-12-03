@@ -24,8 +24,9 @@ assert.equal(new Set([...cycle.matrix.vd.map(r=>'VD'+r.id),...cycle.matrix.vi.ma
 assert.equal(interval('cycle',start+30*H,[start,start+72*H])[0],start+day);
 assert.equal(interval('shift',start,[start,start+72*H])[0],Date.parse('2026-12-03T12:00:00-05:00'));
 assert.equal(coverage([0,40000,80000],0,120000,P).complete,false);
-const methods=Array.from({length:360},(_,i)=>record(i,i<120?'SIM':i<240?'SIM_AUTO':'SIM_MANUAL'));
-assert.equal(analyze(methods,start,start+3*H,P).periods.filter(r=>r.parameter==='ORP' && r.rate.value!==null).length,3);
+const modes=['SIM','SIM_AUTO','SIM_MANUAL','SIM_TERMO'];
+const methods=Array.from({length:480},(_,i)=>record(i,modes[Math.floor(i/120)]));
+assert.equal(analyze(methods,start,start+4*H,P).periods.filter(r=>r.parameter==='ORP' && r.rate.value!==null).length,4);
 const incomplete=analyze(rows.filter((_,i)=>i>20),start,start+day,P,[],true);
 assert.equal(incomplete.matrix.vd.find(r=>r.id==='I5').result,null);
 assert.equal(incomplete.matrix.vd.find(r=>r.id==='I6').result,null);

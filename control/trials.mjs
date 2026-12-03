@@ -2,7 +2,7 @@ const label = /^[A-Z0-9_-]{1,11}$/;
 export const validChannel = value => typeof value === 'string' && /^[1-9]\d{0,9}$/.test(value) && Number(value) <= 4294967295;
 const HOUR = 3600000;
 const metaFields = ['type', 'material', 'volume', 'sun', 'notes'];
-const modes = ['auto', 'manual'];
+const modes = ['auto', 'manual', 'termo'];
 const defaultProfile = {orp:[450,300,.025,12,0,2],ntu:[.6,6.4,.032,.15,0,.03],align:'elapsed'};
 
 export function trialState(trial, now = Date.now()) {

@@ -35,7 +35,7 @@ def tags(s):
 
 def source(tag):
     if tag == 'REAL': return 'REAL'
-    if tag in ('SIM_AUTO','SIM_MANUAL'): return tag
+    if tag in ('SIM_AUTO','SIM_MANUAL','SIM_TERMO'): return tag
     if tag in ('SIM','DEMO'): return 'SIM'
     if tag in ('INVALIDO','ERR','ERROR','ESP','ND','NO','NO_CAL','CAL?','NO_SENSOR'): return 'INVALIDO'
     return 'NO_IDENTIFICADO'

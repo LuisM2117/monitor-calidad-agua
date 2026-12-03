@@ -45,7 +45,7 @@
       <p>Para registrar un canal creado en ThingSpeak o actualizar sus credenciales, ingresa ambas claves. Si el canal ya está configurado, puedes dejar ambos campos vacíos.</p>
       <div id="live-fields">
         <label>Duración prevista (horas) <input id="hours" type="number" min="0.017" max="8760" step="any" value="72"></label>
-        <label>ORP y turbidez <select id="sim-mode"><option value="auto">Simulación automática</option><option value="manual">Potenciómetros para diagnóstico</option></select></label>
+        <label>ORP y turbidez <select id="sim-mode"><option value="auto">Simulación automática original</option><option value="termo">Simulación dependiente de pH y temperatura</option><option value="manual">Potenciómetros para diagnóstico</option></select></label>
         <label>Semilla <input id="seed" type="number" min="0" max="4294967295" value="1"></label>
         <details>
           <summary>Parámetros de simulación automática</summary>

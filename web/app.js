@@ -13,7 +13,7 @@ const lima = ms => new Date(ms - 5*3600000).toISOString().slice(0,19);
 const time = local => Date.parse(local + '-05:00');
 const connectIntervals = () => $('continuity').value === 'connected';
 const simulated = origin => origin?.startsWith('SIM');
-const originLabel = origin => ({SIM_AUTO:'SIM automática',SIM_MANUAL:'SIM manual'}[origin] || origin);
+const originLabel = origin => ({SIM_AUTO:'SIM automática',SIM_MANUAL:'SIM manual',SIM_TERMO:'SIM térmica/pH'}[origin] || origin);
 let data, rows = [], groups = [], page = 0, active = 'resumen', range, detailField;
 let evidence = [];
 let bounds, pendingData, checking=false, version;
