@@ -4,6 +4,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from analizar import analyze, parse_time
@@ -11,6 +12,16 @@ from ensayos import cargar
 
 
 class EnsayosTest(unittest.TestCase):
+    def test_publicacion_arranca_con_E02_y_admite_edicion_del_panel(self):
+        with patch('ensayos.read_control',return_value=None):
+            item, = cargar(remoto=True,publicar=True)
+        self.assertEqual((item['trial'],item['reservoir'],item['channel']),('E02','R02','3592424'))
+        self.assertEqual((item['end']-item['start']).total_seconds(),72*3600)
+        update = {**item,'start':'2026-12-03T16:14:00-05:00','end':item['end'].isoformat()}
+        with patch('ensayos.read_control',return_value=[update]):
+            revised, = cargar(remoto=True,publicar=True)
+        self.assertEqual(revised['start'].minute,14)
+
     def test_ensayo_retrospectivo_estable_y_fin_exclusivo(self):
         item = dict(trial='E02',reservoir='R02',channel='3592424',kind='history',
                     start='2026-12-03T16:13:00-05:00',end='2026-12-06T16:13:00-05:00')

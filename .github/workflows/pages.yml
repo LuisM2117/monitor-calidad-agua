@@ -1,6 +1,14 @@
 name: Actualizar monitor de agua
 run-name: ${{ inputs.scheduled_at && format('Programado externamente · {0}', inputs.scheduled_at) || 'Actualizar monitor de agua' }}
 on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/pages.yml'
+      - '*.py'
+      - '*.json'
+      - 'requirements*.txt'
+      - 'web/**'
   workflow_dispatch:
     inputs:
       scheduled_at:

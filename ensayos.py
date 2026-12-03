@@ -5,15 +5,29 @@ from datetime import datetime
 from pathlib import Path
 from canales import canal_valido, read_control
 
+INICIALES = Path(__file__).with_name('ensayos_iniciales.json')
 
-def cargar(path=None, remoto=False):
+
+def leer(path):
+    try:
+        return json.loads(Path(path).read_text(encoding='utf-8-sig'))
+    except (OSError, ValueError):
+        raise ValueError('El archivo de ensayos no se pudo leer.') from None
+
+
+def cargar(path=None, remoto=False, publicar=False):
     if path:
-        try:
-            raw = json.loads(Path(path).read_text(encoding='utf-8-sig'))
-        except (OSError, ValueError):
-            raise ValueError('El archivo de ensayos no se pudo leer.') from None
+        raw = leer(path)
     else:
         raw = read_control('/analysis') if remoto else None
+        if publicar:
+            # La configuración del panel reemplaza, por ID, el intervalo inicial.
+            # La clasificación de E02 funciona incluso antes del primer Worker.
+            if raw is None:
+                raw = leer(INICIALES)
+            elif isinstance(raw,list) and all(isinstance(r,dict) for r in raw):
+                ids = {r.get('trial') for r in raw if isinstance(r.get('trial'),str)}
+                raw = raw + [r for r in leer(INICIALES) if r['trial'] not in ids]
     if raw is None:
         return []
     if not isinstance(raw,list):
