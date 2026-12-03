@@ -54,8 +54,51 @@ Crea los canales desde ThingSpeak, con `field1` pH, `field2` ORP, `field3` turbi
 
 **Control remoto.** El servicio en `control/` usa un Worker y un Durable Object SQLite separados del programador de Pages. Despliega con `npx wrangler deploy --config control/wrangler.jsonc` y configura por separado, con `wrangler secret put` y la misma opción `--config`, tres tokens aleatorios de al menos 32 caracteres. `ADMIN_TOKEN` abre el panel de ensayos, `DEVICE_TOKEN` permite al ESP32 recibir y confirmar la configuración y `PUBLISH_TOKEN` permite a Actions leer el catálogo de lectura. El Worker debe estar disponible por HTTPS. Configura el valor de `AGUA_CONTROL_URL` como variable del repositorio y el token de lectura del catálogo como secreto `AGUA_PUBLISH_TOKEN`. [Secretos de Workers](https://developers.cloudflare.com/workers/configuration/secrets/)
 
-En el dashboard, **Gestionar ensayos** abre el panel alojado en el Worker. Allí se ingresan las claves mediante campos protegidos. Para registrar un canal por primera vez, indica sus dos claves. Para reutilizar uno registrado, selecciónalo y deja ambas claves vacías. La asociación de un identificador de ensayo conserva su canal y reservorio. Si cambian, usa un ID de ensayo nuevo. Conserva también las credenciales de los canales anteriores para procesar registros tardíos.
+En el dashboard, **Gestionar ensayos** abre el panel alojado en el Worker. Elige **Captura con ESP32**, asigna un identificador único, nombre, canal y reservorio, y guarda el borrador. Para registrar un canal por primera vez, indica sus dos claves. Para reutilizar uno registrado, selecciónalo y deja ambas claves vacías. La duración inicial es 72 h. Puedes modificarla en borrador y ajustar el perfil sintético desde **Parámetros de simulación automática**. Los ensayos conservan su ID, canal y reservorio. Las credenciales de los canales anteriores permiten procesar registros tardíos.
 
-Activa el control remoto en el firmware mediante una compilación inicial con URL, CA de confianza y token de dispositivo. Espera a que la revisión aparezca confirmada por el ESP32 antes de iniciar el ensayo. La confirmación indica que se guardaron y aplicaron el canal, el ensayo y el reservorio. El panel comprueba el acceso de lectura al registrar las claves. La primera confirmación de un lote verifica la escritura contra ThingSpeak. El servicio administra un ESP32 por instalación.
+Activa el control remoto en el firmware mediante una compilación inicial con URL, CA de confianza y token de dispositivo. En el panel selecciona el borrador, pulsa **Iniciar** y espera la confirmación de la revisión. La hora efectiva es la que informa el ESP32 al guardar el inicio. **Finalizar** solicita una terminación anticipada y espera confirmación. Llegado el fin previsto, el equipo deja de etiquetar muestras nuevas con ese ensayo aunque esté desconectado. La adquisición, LittleFS y el envío de los pendientes continúan. El panel muestra el estado, filtra los ensayos y exporta su catálogo privado. El Worker administra un ESP32 por instalación.
 
 **Configuración local.** El cambio por USB usa los mismos metadatos y NVS. Para publicar los canales sin Worker, configura el secreto de Actions `THINGSPEAK_CHANNELS_JSON` como un objeto JSON que asocia cada Channel ID con su Read API Key. Conserva todos los canales que deban publicarse. En un equipo local, puedes pasar ese mismo catálogo como variable de entorno y ejecutar `python analizar.py --all-channels --hours 168 --non-interactive` o `python preparar_sitio.py --output vista_completa`. Para un CSV de un canal adicional, indica su origen con `--input-csv archivo.csv --channel ID`.
+
+### Clasificación retrospectiva de E02
+
+En **Gestionar ensayos → Nuevo ensayo**, elige **Clasificación retrospectiva** y guarda estos campos. Esta operación clasifica el historial y no envía una revisión al ESP32.
+
+| Campo | Valor |
+|---|---|
+| Ensayo y reservorio | `E02` y `R02` |
+| Canal | `3592424` |
+| Inicio efectivo aproximado (Perú) | `2026-12-03 16:13:00` |
+| Fin exclusivo previsto (Perú) | `2026-12-06 16:13:00` |
+| Tipo y material | Bidón cilíndrico, plástico azul |
+| Volumen | Pendiente de determinar |
+
+El intervalo se puede ajustar desde el panel. Vuelve a ejecutar Actions y selecciona el grupo **E02 / R02** del canal histórico. La aplicación clasifica por `created_at` y preserva `channel_id`, `entry_id` y los valores de origen. Mantén una exportación privada de ThingSpeak si necesitas el `status` original y los RID. La publicación reconstruye el historial completo de los canales configurados mientras ThingSpeak lo sirva. El sistema todavía carece de un archivo permanente independiente de ThingSpeak.
+
+Para clasificar antes de desplegar el Worker, guarda esta lista en un archivo local `ensayos_privados.json`. Usa `--trials-file ensayos_privados.json` con el analizador. Si usas un CSV, debe conservar el `entry_id` del feed. Conserva el documento descriptivo privado por separado.
+
+```json
+[{"trial":"E02","reservoir":"R02","channel":"3592424","kind":"history","start":"2026-12-03T16:13:00-05:00","end":"2026-12-06T16:13:00-05:00"}]
+```
+
+Después de terminar el ensayo puedes descargarlo por HTTPS con la clave de lectura solicitada de forma oculta. Ejecuta desde `Dashboard_Web`.
+
+```powershell
+python analizar.py --channel 3592424 --trial E02 --start "2026-12-03 16:13:00" --end "2026-12-06 16:13:00" --trials-file ensayos_privados.json
+```
+
+Si una campaña continúa en otro canal, registra un ID de tramo distinto y documenta los límites, la interrupción, versión de firmware y método de simulación. El agrupamiento por canal es deliberado. En el análisis comparativo puedes asociar ambos tramos a la misma campaña, manteniendo la identidad del canal y las estimaciones separadas por origen y segmento. Durante E02 conserva el firmware y método actuales.
+
+### Indicadores de investigación
+
+El dashboard incluye VD y VI, periodos horarios, franjas de seis horas en Perú, ciclos de 24 h anclados al inicio declarado, días calendario, ensayo completo e intervalos personalizados. D2 informa amplitud y cambio neto por separado. Las tasas de ORP, pH y turbidez usan dos ventanas de cinco minutos y la distancia entre sus tiempos medios. La pendiente de regresión se indica por separado. El análisis pH–temperatura usa pares reales y puede exportarse con los indicadores.
+
+Los indicadores instrumentales quedan visibles como pendientes hasta disponer de evidencia. Una publicación puede incluir un archivo revisado `evidencia_investigacion.json`, o recibirlo mediante `--evidence-file`. Es una lista de resultados aprobados. Cada fila necesita `id` (VI-I1, I3, I4, I5, I6 o I7), `result`, `unit`, `method`, `origin` (REAL, SIM, TEORICO o AUTOMATIZADA) y `state`. `channel` y `trial` son opcionales para acotar su aplicación. Usa `[]` hasta tener resultados. Su contenido aprobado pasa al sitio público.
+
+### Orden de despliegue
+
+1. En ThingSpeak, crea un canal privado con pH, ORP, turbidez y temperatura en los campos 1 a 4. Conserva el canal 3592424 y exporta su respaldo privado.
+2. En `Dashboard_Web`, ejecuta `npx.cmd wrangler@4.168.0 whoami` y `npx.cmd wrangler@4.168.0 deploy --config control/wrangler.jsonc --dry-run`. Con autorización, ejecuta el mismo despliegue sin `--dry-run`. Carga los tres secretos por separado con `npx.cmd wrangler@4.168.0 secret put NOMBRE --config control/wrangler.jsonc`. Comprueba que `/admin` abre y que el token de administración funciona.
+3. En GitHub, conserva `THINGSPEAK_READ_API_KEY` para 3592424. Configura el secreto `AGUA_PUBLISH_TOKEN` con el valor de `PUBLISH_TOKEN` y la variable `AGUA_CONTROL_URL` con el origen HTTPS del nuevo Worker. El servicio de programación de Pages conserva su propia configuración.
+4. Revisa y publica los commits locales en la rama predeterminada de GitHub. En **Settings → Pages**, comprueba que el origen sea GitHub Actions. Ejecuta **Actualizar monitor de agua → Run workflow** en `main`, con la hora programada vacía. Verifica las tareas **analizar** y **publicar** y abre el enlace **Gestionar ensayos**.
+5. Para el ensayo histórico puedes crear E02 en el panel y volver a publicar sin tocar el firmware. Una vez concluida la medición física actual, instala la aplicación nueva siguiendo la guía del ESP32 y valida la captura con un canal de prueba antes de iniciar el definitivo.
