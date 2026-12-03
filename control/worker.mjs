@@ -1,7 +1,7 @@
 import adminPage from './admin.html';
 import adminScript from './admin.js.txt';
+import {acknowledge, analysisTrials, changeTrial, parseAction, validChannel} from './trials.mjs';
 
-const id = /^[1-9]\d{0,9}$/;
 const tag = /^[A-Z0-9_-]{1,11}$/;
 const key = /^[a-zA-Z0-9]{16}$/;
 
@@ -24,7 +24,7 @@ async function readBody(request) {
     const {done, value:chunk} = await reader.read();
     if (done) return value + decoder.decode();
     bytes += chunk.length;
-    if (bytes > 512) {
+    if (bytes > 4096) {
       await reader.cancel();
       throw new Error('Solicitud demasiado grande');
     }
@@ -35,9 +35,13 @@ async function readBody(request) {
 async function validateTrial(body) {
   let input;
   try { input = JSON.parse(body); } catch { return [400,'Formato inválido']; }
+  if (input?.action) {
+    try { parseAction(input); } catch (error) { return [400,error.message]; }
+    if (input.action !== 'save') return [];
+  }
   const {channel,trial,reservoir,read,write} = input || {};
   if (![channel,trial,reservoir,read,write].every(v=>typeof v==='string') ||
-      !id.test(channel) || Number(channel) > 4294967295 || !tag.test(trial) ||
+      !validChannel(channel) || !tag.test(trial) ||
       !tag.test(reservoir) || Boolean(read) !== Boolean(write) ||
       (read && (!key.test(read) || !key.test(write))))
     return [400,'Revisa el canal, los identificadores y las claves'];
@@ -75,7 +79,7 @@ export default {
     const rules = {
       'GET /trials':env.ADMIN_TOKEN, 'POST /trials':env.ADMIN_TOKEN,
       'GET /device':env.DEVICE_TOKEN, 'POST /ack':env.DEVICE_TOKEN,
-      'GET /catalog':env.PUBLISH_TOKEN,
+      'GET /catalog':env.PUBLISH_TOKEN, 'GET /analysis':env.PUBLISH_TOKEN,
     };
     if (!authenticated(request, rules[request.method+' '+route])) return reply({error:'Acceso rechazado'},401);
     try {
@@ -86,7 +90,7 @@ export default {
       }
       const control = env.CONTROL.get(env.CONTROL.idFromName('esp32'));
       const response = await control.fetch(new URL(route, url),{method:request.method,body});
-      headers['Content-Type'] = response.headers.get('Content-Type');
+      if (response.headers.has('Content-Type')) headers['Content-Type'] = response.headers.get('Content-Type');
       return new Response(response.body,{status:response.status,headers});
     } catch {
       return reply({error:'Servicio de configuración no disponible'},503);
@@ -104,11 +108,18 @@ export class TrialControl {
     const route = new URL(request.url).pathname;
     const action = request.method+' '+route;
     if (action === 'POST /trials') {
-      const {channel,trial,reservoir,read,write} = await request.json();
+      const input = await request.json();
+      const {channel,trial,reservoir,read,write} = input;
+      if (input.action) {
+        const [status,data] = await this.storage.transaction(tx=>
+          changeTrial(tx,parseAction(input),read ? {read,write} : undefined));
+        return reply(data,status);
+      }
       return this.storage.transaction(async tx=>{
         const old = await tx.get('trial/'+trial);
         const credentials = read ? {read,write} : await tx.get('channel/'+channel);
         const previous = await tx.get('desired');
+        if (old?.kind || previous?.op) return reply({error:'Usa el panel con gestión de estados.'},409);
         if (old && (old.channel !== channel || old.reservoir !== reservoir))
           return reply({error:'El identificador de ensayo ya tiene otro canal o reservorio'},409);
         if (!credentials) return reply({error:'Registra primero las dos claves del canal'},422);
@@ -122,12 +133,8 @@ export class TrialControl {
     }
     if (action === 'POST /ack') {
       const payload = await request.text();
-      return this.storage.transaction(async tx=>{
-        const desired = await tx.get('desired');
-        if (!desired || String(desired.revision) !== payload) return reply({error:'Revisión sustituida'},409);
-        await tx.put('ack',{revision:desired.revision,at:new Date().toISOString()});
-        return new Response(null,{status:204});
-      });
+      const status = await this.storage.transaction(async tx=>acknowledge(tx,await tx.get('desired'),payload));
+      return status === 204 ? new Response(null,{status}) : reply({error:'Confirmación inválida o sustituida'},status);
     }
     return this.storage.transaction(async tx=>{
       const desired = await tx.get('desired');
@@ -135,12 +142,18 @@ export class TrialControl {
         if (!desired) return new Response(null,{status:204});
         const {channel,trial,reservoir,revision} = desired;
         const credentials = await tx.get('channel/'+channel);
-        const line = [revision,channel,trial,reservoir,credentials.write,credentials.read].join(' ');
+        const parts = [revision,channel,trial,reservoir,credentials.write,credentials.read];
+        if (desired.op) {
+          const {orp,ntu,align} = desired.profile;
+          parts.push(desired.op,desired.duration,desired.mode,desired.seed,align,[...orp,...ntu].join(','));
+        }
+        const line = parts.join(' ');
         return new Response(line,{headers:{'Content-Type':'text/plain'}});
       }
       const channels = [...await tx.list({prefix:'channel/'})];
       if (action === 'GET /catalog')
         return reply(Object.fromEntries(channels.map(([name,value])=>[name.slice(8),value.read])));
+      if (action === 'GET /analysis') return reply(analysisTrials([...(await tx.list({prefix:'trial/'})).values()]));
       if (action === 'GET /trials') {
         const trials = [...(await tx.list({prefix:'trial/'})).values()];
         return reply({desired,ack:await tx.get('ack'),channels:channels.map(([name])=>name.slice(8)),trials});

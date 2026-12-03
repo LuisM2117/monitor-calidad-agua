@@ -49,20 +49,27 @@ def local_catalog():
     return channels
 
 
+def read_control(route):
+    url = control_url()
+    if not url:
+        return None
+    token = os.getenv('AGUA_PUBLISH_TOKEN', '')
+    if len(token) < 32:
+        raise ValueError('Falta el secreto de publicación del servicio de ensayos.')
+    request = Request(url+route,headers={'Authorization':'Bearer '+token})
+    try:
+        with build_opener(NoRedirect()).open(request,timeout=20) as response:
+            data = response.read(1048577)
+        if len(data) > 1048576:
+            raise ValueError()
+        return json.loads(data)
+    except (OSError, ValueError):
+        raise ValueError('No se pudo obtener el catálogo privado de ensayos y canales.') from None
+
+
 def catalog():
     channels = local_catalog()
-    url = control_url()
-    if url:
-        token = os.getenv('AGUA_PUBLISH_TOKEN', '')
-        if len(token) < 32:
-            raise ValueError('Falta el secreto de publicación del servicio de ensayos.')
-        request = Request(url+'/catalog',headers={'Authorization':'Bearer '+token})
-        try:
-            with build_opener(NoRedirect()).open(request,timeout=20) as response:
-                data = response.read(65537)
-            if len(data) > 65536:
-                raise ValueError()
-            channels.update(parse_catalog(data))
-        except (OSError, ValueError):
-            raise ValueError('No se pudo obtener el catálogo privado de canales.') from None
+    remote = read_control('/catalog')
+    if remote is not None:
+        channels.update(parse_catalog(json.dumps(remote)))
     return channels

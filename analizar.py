@@ -11,6 +11,7 @@ from urllib.request import urlopen, Request
 from urllib.error import HTTPError, URLError
 from indicadores import calcular as calcular_indicadores
 from canales import canal_valido, catalog
+from ensayos import Clasificacion, cargar as cargar_ensayos
 
 LIMA = timezone(timedelta(hours=-5), 'Peru UTC-5')
 FIELDS = [(1,'pH','pH','PH'), (2,'ORP','mV','ORP'), (3,'Turbidez','NTU','TURB'), (4,'Temperatura','°C','TEMP')]
@@ -34,6 +35,7 @@ def tags(s):
 
 def source(tag):
     if tag == 'REAL': return 'REAL'
+    if tag in ('SIM_AUTO','SIM_MANUAL'): return tag
     if tag in ('SIM','DEMO'): return 'SIM'
     if tag in ('INVALIDO','ERR','ERROR','ESP','ND','NO','NO_CAL','CAL?','NO_SENSOR'): return 'INVALIDO'
     return 'NO_IDENTIFICADO'
@@ -139,7 +141,7 @@ class NoRecords(ValueError):
 
 
 def analyze(feeds, start, end, interval, output, channel, trial=None, demo=False, public=False,
-            archived=False, stability_windows=(), assumed_origins=False):
+            archived=False, stability_windows=(), assumed_origins=False, trial_catalog=()):
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
@@ -151,11 +153,13 @@ def analyze(feeds, start, end, interval, output, channel, trial=None, demo=False
     ]
     output.mkdir(parents=True,exist_ok=True)
     rows=[]; seen=set()
+    classification = Clasificacion(trial_catalog,channel)
     for f in feeds:
         try: t=parse_time(f['created_at'])
         except (ValueError, KeyError, TypeError, AttributeError): continue
         if not start<=t<end: continue
         s=tags(f.get('status')); ens=s.get('ENS','SIN_ENSAYO'); res=s.get('RES','SIN_RESERVORIO')
+        ens,res=classification.asignar(t,ens,res)
         if trial and ens!=trial.upper(): continue
         channel_id = str(channel)
         if f.get('channel_id') not in (None, '') and str(f['channel_id']) != channel_id:
@@ -174,7 +178,7 @@ def analyze(feeds, start, end, interval, output, channel, trial=None, demo=False
     if public:
         # Conserva los grupos sin exponer identificadores o texto libre de la estación.
         for field, prefix in [('ensayo','E'), ('reservorio','R')]:
-            aliases = {v: f'{prefix}{i:02d}' for i, v in enumerate(sorted({r[field] for r in rows}), 1)}
+            aliases = classification.aliases(rows,field,prefix)
             for r in rows:
                 r[field] = aliases[r[field]]
         cols.remove('status')
@@ -233,6 +237,10 @@ def analyze(feeds, start, end, interval, output, channel, trial=None, demo=False
         'procedencia_del_prototipo' if assumed_origins else 'procedencia_desconocida'
     )
     dashboard['mediciones'] = [{k:r[k] for k in cols if k!='status'} for r in rows]
+    dashboard['ensayos_configurados'] = [
+        {**item,'start':item['start'].astimezone(LIMA).isoformat(),
+         'end':item['end'].astimezone(LIMA).isoformat()} for item in classification.records
+    ]
     (output/'resumen_dashboard.json').write_text(json.dumps(dashboard,ensure_ascii=False,separators=(',',':'),allow_nan=False),encoding='utf-8')
     esc=html.escape
     def fmt(v): return '—' if v is None else f'{v:.3f}'.rstrip('0').rstrip('.') if isinstance(v,float) else str(v)
@@ -273,6 +281,7 @@ def main(base_dir=None):
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--channel',default=os.getenv('THINGSPEAK_CHANNEL_ID','3592424'))
     p.add_argument('--all-channels',action='store_true',help='Procesa por separado los canales del catálogo privado')
+    p.add_argument('--trials-file',type=Path,help='Catálogo local de intervalos de ensayo')
     p.add_argument('--hours',type=float)
     p.add_argument('--start',help='Hora de Perú o fecha ISO con zona')
     p.add_argument('--end',help='Fin exclusivo')
@@ -318,6 +327,7 @@ def main(base_dir=None):
                 raise ValueError('Cada ventana de estabilidad requiere una condición y fechas en orden.')
             windows.append((label.strip(), left, right))
         keys=catalog() if not (a.demo or a.input_csv) else {}
+        trials=cargar_ensayos(a.trials_file,remoto=not (a.demo or a.input_csv))
         key=keys.get(a.channel,'')
         if not key and not a.all_channels and not (a.demo or a.input_csv) and len(keys) == 1:
             if not any(os.getenv(name) for name in ('THINGSPEAK_CHANNEL_ID','THINGSPEAK_CHANNELS_JSON','AGUA_CONTROL_URL')):
@@ -337,13 +347,13 @@ def main(base_dir=None):
                 entries=download(channel,read_key,start,end,fresh_tail=not a.end)
                 try:
                     result=analyze(entries,start,end,a.interval,out/channel,channel,a.trial,
-                                   public=a.public_data,stability_windows=windows)
+                                   public=a.public_data,stability_windows=windows,trial_catalog=trials)
                     print(f'Canal {channel} · {result["registros"]} registros')
                 except NoRecords:
                     print(f'Canal {channel} · sin registros en el intervalo')
             return 0
         result=analyze(feeds,start,end,a.interval,out,a.channel,a.trial,a.demo,a.public_data,
-                       bool(a.input_csv),windows,a.csv_prototipo)
+                       bool(a.input_csv),windows,a.csv_prototipo,trials)
         print(f'Registros procesados: {result["registros"]}')
         if not a.public_data:
             print(f'Resultados: {out.resolve()}\nInforme: {out.resolve()/"informe.html"}')

@@ -14,6 +14,7 @@ from pathlib import Path
 from plotly.offline import get_plotlyjs
 from analizar import LIMA, NoRecords, analyze, download, parse_time
 from canales import HISTORICO, catalog, control_url, local_catalog
+from ensayos import cargar as cargar_ensayos
 from verificar import verify, verify_latest
 
 ROOT = Path(__file__).resolve().parent
@@ -43,6 +44,7 @@ def revisar_publicacion(paths, private=()):
 
 def build_live(staging, args):
     channels = catalog()
+    trials = cargar_ensayos(getattr(args,'trials_file',None),remoto=True)
     primary = os.getenv('THINGSPEAK_CHANNEL_ID') or HISTORICO
     if primary not in channels:
         raise ValueError('Falta la Read API Key del canal principal.')
@@ -65,7 +67,7 @@ def build_live(staging, args):
             report_start = start
             if feeds and not args.start and args.hours is None:
                 report_start = min(parse_time(feed['created_at']) for feed in feeds)
-            analyze(feeds,report_start,end,30,staging/folder,channel,public=True)
+            analyze(feeds,report_start,end,30,staging/folder,channel,public=True,trial_catalog=trials)
             result = verify(staging/folder)
             if args.verify_latest:
                 verify_latest(result,key,query_start=start)
@@ -85,6 +87,7 @@ def build():
     parser.add_argument('--output',type=Path,help='Destino nuevo de la versión verificada')
     parser.add_argument('--input-csv',type=Path)
     parser.add_argument('--channel',help='Canal de origen del CSV')
+    parser.add_argument('--trials-file',type=Path,help='Catálogo local de intervalos de ensayo')
     parser.add_argument('--hours',type=float)
     parser.add_argument('--start')
     parser.add_argument('--end')
@@ -99,7 +102,7 @@ def build():
         data_dir=staging/'datos'
         command=[sys.executable,str(ROOT/'analizar.py'),'--non-interactive','--public-data','--output',str(data_dir)]
         for flag,value in [('input-csv',args.input_csv),('channel',args.channel),
-                           ('hours',args.hours),('start',args.start),('end',args.end)]:
+                           ('hours',args.hours),('start',args.start),('end',args.end),('trials-file',args.trials_file)]:
             if value is not None:
                 command.extend(('--'+flag,str(value)))
         if args.input_csv:

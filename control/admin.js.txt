@@ -15,34 +15,97 @@ async function request(payload) {
   return data;
 }
 
-async function refresh() {
-  const {desired,ack,channels,trials} = await request();
-  let detail = 'Todavía no hay una configuración solicitada.';
-  if (desired) {
-    detail = desired.trial+' / '+desired.reservoir+' · Canal '+desired.channel+' · Revisión '+desired.revision+'. ';
-    detail += ack?.revision === desired.revision
-      ? 'Última confirmación del ESP32: '+new Date(ack.at).toLocaleString('es-PE',{timeZone:'America/Lima'})+' (Perú).'
-      : 'Pendiente de confirmación del ESP32.';
+const metadata = ['type','material','volume','sun','notes'];
+const defaults = {orp:[450,300,.025,12,0,2],ntu:[.6,6.4,.032,.15,0,.03],align:'elapsed'};
+let trials = [], selectedTrial = '';
+const local = value => value ? new Date(Date.parse(value)-18000000).toISOString().slice(0,19) : '';
+const labelDate = value => local(value).replace('T',' ');
+const endTime = t => t.end || (t.start && new Date(Date.parse(t.start)+t.hours*3600000).toISOString());
+function state(t) {
+  if (t.state === 'iniciando' || t.state === 'finalizando') return t.state;
+  if (endTime(t) && Date.parse(endTime(t)) <= Date.now()) return 'finalizado';
+  if (t.kind === 'history') return 'activo (retrospectivo)';
+  return t.start ? 'activo' : 'borrador';
+}
+function elapsed(t) {
+  if (!t.start) return '—';
+  const mins = Math.max(0,Math.floor((Math.min(Date.now(),Date.parse(endTime(t)))-Date.parse(t.start))/60000));
+  return Math.floor(mins/60)+' h '+mins%60+' min';
+}
+function toggleFields() {
+  const history = $('kind').value === 'history';
+  $('live-fields').hidden = history;
+  $('history-fields').hidden = !history;
+  $('trial-start').required = $('trial-end').required = history;
+}
+function edit(t) {
+  $('trial').reset();
+  selectedTrial = t?.trial || '';
+  $('trial-id').readOnly = Boolean(t);
+  if (t) {
+    const fields = {'trial-id':t.trial,'trial-name':t.name || '',reservoir:t.reservoir,channel:t.channel,
+      kind:t.kind || 'live',hours:t.hours || 72, 'sim-mode':t.mode || 'auto',seed:t.seed ?? 1};
+    for (const [field,value] of Object.entries(fields)) $(field).value = value;
+    if (t.kind === 'history') {
+      $('trial-start').value = local(t.start);
+      $('trial-end').value = local(t.end);
+    }
+    for (const field of metadata) $(field).value = t.metadata?.[field] || '';
+    const profile = t.profile || defaults;
+    $('orp-model').value = profile.orp.join(',');
+    $('ntu-model').value = profile.ntu.join(',');
+    $('align').value = profile.align;
+    $('channels').value = t.channel;
   }
-  $('device').textContent = detail;
-  const selected = $('channels').value;
-  $('channels').replaceChildren(new Option('Indicar Channel ID', ''),
-    ...channels.map(channel=>new Option('Canal '+channel,channel)));
-  $('channels').value = channels.includes(selected) ? selected : '';
-  $('trials').replaceChildren(...trials.map(trial=>{
+  toggleFields();
+  renderList();
+}
+function filtered() {
+  const filter = $('state-filter').value;
+  return trials.filter(t=>!filter || state(t).startsWith(filter));
+}
+function renderList() {
+  const t = trials.find(t=>t.trial===selectedTrial);
+  $('start').hidden = !(t?.kind === 'live' && state(t) === 'borrador');
+  $('finish').hidden = !(t?.kind === 'live' && state(t) === 'activo');
+  $('trials').replaceChildren(...filtered().map(trial=>{
     const item = document.createElement('li');
     const select = document.createElement('button');
     select.type = 'button';
-    select.textContent = trial.trial+' / '+trial.reservoir+' · Canal '+trial.channel;
-    select.onclick = ()=>{
-      $('trial-id').value = trial.trial;
-      $('reservoir').value = trial.reservoir;
-      $('channels').value = $('channel').value = trial.channel;
-      $('write').value = $('read').value = '';
-    };
-    item.append(select);
+    select.textContent = trial.trial+' · '+(trial.name || trial.trial);
+    select.onclick = ()=>edit(trial);
+    item.append(select,document.createTextNode(' '+trial.reservoir+' · Canal '+trial.channel+' · '+state(trial)+
+      ' · Inicio (Perú) '+(labelDate(trial.start)||'—')+' · Fin (Perú) '+(labelDate(endTime(trial))||'—')+
+      ' · '+(trial.hours || 72)+' h previstas · '+elapsed(trial)+
+      (trial.kind==='history'?' · Clasificación por fecha':trial.start?' · Inicio confirmado por ESP32':'')));
     return item;
   }));
+}
+function exportTrials() {
+  const rows = [['ensayo','nombre','reservorio','canal','estado','inicio_peru','fin_peru','horas_previstas','transcurrido',...metadata]];
+  for (const t of filtered()) rows.push([t.trial,t.name,t.reservoir,t.channel,state(t),labelDate(t.start),labelDate(endTime(t)),
+    t.hours,elapsed(t),...metadata.map(k=>t.metadata?.[k])]);
+  const cell = v=>{
+    const value = String(v ?? '');
+    return '"'+(/^[=+@-]/.test(value) ? "'" : '')+value.replaceAll('"','""')+'"';
+  };
+  const url = URL.createObjectURL(new Blob(['\uFEFF'+rows.map(r=>r.map(cell).join(',')).join('\r\n')],{type:'text/csv'}));
+  const link = document.createElement('a');
+  link.href=url; link.download='ensayos.csv'; link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+
+async function refresh() {
+  const {desired,ack,channels,trials:list} = await request();
+  trials = list;
+  const applied = Boolean(ack && ack.revision === desired?.revision);
+  $('device').textContent = !desired ? 'Todavía no hay una configuración solicitada.' :
+    desired.trial+' / '+desired.reservoir+' · Canal '+desired.channel+' · Revisión '+desired.revision+'. '+
+    (applied ? 'Confirmación del ESP32: '+labelDate(ack.at)+' (Perú).' : 'Pendiente de confirmación del ESP32.');
+  const previous = $('channels').value;
+  $('channels').replaceChildren(new Option('Indicar Channel ID',''),...channels.map(channel=>new Option('Canal '+channel,channel)));
+  $('channels').value = channels.includes(previous) ? previous : '';
+  renderList();
 }
 
 async function run(work) {
@@ -72,7 +135,8 @@ $('login').onsubmit = event=>{
 $('logout').onclick = ()=>{
   if (busy) return;
   token = '';
-  $('trial').reset();
+  edit();
+  trials = [];
   $('session').hidden = true;
   $('login').hidden = false;
 };
@@ -81,14 +145,29 @@ $('channels').onchange = ()=>{
   $('write').value = $('read').value = '';
 };
 $('refresh').onclick = ()=>run(refresh);
+$('new-trial').onclick = ()=>edit();
+$('kind').onchange = toggleFields;
+$('state-filter').onchange = renderList;
+$('export').onclick = exportTrials;
+for (const action of ['start','finish']) $(action).onclick = ()=>run(async ()=>{
+  await request({action,trial:selectedTrial});
+  $('status').textContent = 'Solicitud guardada. Espera la confirmación del ESP32.';
+  await refresh();
+});
 $('trial').onsubmit = event=>{
   event.preventDefault();
   run(async ()=>{
-    const payload = {trial:$('trial-id').value,reservoir:$('reservoir').value,channel:$('channel').value,
+    const payload = {action:'save',trial:$('trial-id').value,reservoir:$('reservoir').value,channel:$('channel').value,
+      kind:$('kind').value,name:$('trial-name').value,mode:$('sim-mode').value,seed:Number($('seed').value),
+      hours:Number($('hours').value),start:$('trial-start').value+'-05:00',end:$('trial-end').value+'-05:00',
+      metadata:Object.fromEntries(metadata.map(k=>[k,$(k).value])),
+      profile:{orp:$('orp-model').value.split(',').map(Number),ntu:$('ntu-model').value.split(',').map(Number),align:$('align').value},
       read:$('read').value,write:$('write').value};
     $('read').value = $('write').value = '';
     await request(payload);
-    $('status').textContent = 'Configuración guardada. Consulta la confirmación del ESP32 antes de iniciar el ensayo.';
+    selectedTrial = payload.trial;
+    $('trial-id').readOnly = true;
+    $('status').textContent = 'Ensayo guardado.';
     await refresh();
   });
 };
