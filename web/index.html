@@ -7,13 +7,14 @@
   <title>Observatorio del agua · UNI</title>
   <link rel="stylesheet" href="estilo.css">
   <script defer src="plotly.min.js"></script>
+  <script defer src="investigacion.js"></script>
   <script defer src="app.js"></script>
 </head>
 <body>
   <header><div class="wrap mast"><strong class="brand">UNI</strong><span>Universidad Nacional de Ingeniería<br><b>Monitoreo de calidad del agua</b></span><span class="station">ESP32 <i></i> Canal 3592424</span></div></header>
   <nav aria-label="Secciones"><div class="wrap tabs">
     <button data-tab="resumen" aria-current="page">Resumen general</button>
-    <button data-tab="graficas">Gráficas</button><button data-tab="indicadores">Indicadores</button>
+    <button data-tab="graficas">Gráficas</button><button data-tab="indicadores">Indicadores de investigación</button>
     <button data-tab="historial">Historial de mediciones</button><button data-tab="estado">Estado del sistema</button>
   </div></nav>
   <main class="wrap">
@@ -36,7 +37,33 @@
       <p id="gap-note" hidden>Los tramos grises discontinuos unen lecturas válidas de la misma procedencia y solo indican que faltan mediciones válidas entre sus extremos.</p>
       <p id="range-status" role="status"></p><div class="charts" id="charts"></div>
     </section>
-    <section id="indicadores" hidden><div class="panel"><div class="panel-head"><h2>Estadísticos por procedencia</h2><label>Agrupación<select id="bucket"><option value="global">Global</option><option value="horario">Horaria</option><option value="diario">Diaria</option></select></label></div><div class="scroll" id="stats"></div></div></section>
+    <section id="indicadores" hidden>
+      <form class="panel controls" id="research-filter">
+        <label>Periodo D2<select id="research-kind"><option value="trial">Ensayo completo</option><option value="hour">Hora calendario</option><option value="shift">Franja de seis horas</option><option value="cycle">Ciclo de 24 h desde el inicio</option><option value="day">Día calendario</option><option value="custom">Personalizado</option></select></label>
+        <label id="research-anchor-label">Instante de referencia (Perú)<input type="datetime-local" id="research-anchor" step="1"></label>
+        <label id="research-end-label" hidden>Fin exclusivo (Perú)<input type="datetime-local" id="research-end" step="1"></label>
+        <button class="primary">Evaluar intervalo</button>
+        <button type="button" id="research-csv">Exportar indicadores CSV</button>
+        <button type="button" id="research-data">Exportar mediciones del intervalo</button>
+      </form>
+      <p id="research-period" role="status"></p>
+      <div class="panel"><h2>Variable dependiente · Calidad del agua</h2>
+        <p>pH 6,5–8,5 y turbidez ≤5 UNT son límites del Anexo II para agua de consumo humano. ORP 650 mV y temperatura 25 °C son referencias operacionales de esta investigación. Las alertas comparan referencias. La simulación valida el sistema y la potabilidad requiere una evaluación sanitaria.</p>
+        <p><a href="https://www.gob.pe/institucion/minsa/normas-legales/244805-031-2010-sa" rel="noreferrer">Reglamento peruano D. S. 031-2010-SA</a></p>
+        <div class="scroll" id="research-vd"></div>
+      </div>
+      <div class="panel"><h2>Variable independiente · Sistema de monitoreo</h2><div class="scroll" id="research-vi"></div></div>
+      <div class="panel"><h2>D2 · Variación durante el almacenamiento</h2><p>Amplitud = máximo menos mínimo. Cambio neto = último menos primero. La tasa por extremos usa ventanas de 5 min. La regresión emplea las marcas observadas.</p>
+        <div class="scroll" id="research-d2"></div><h3>Ciclos térmicos desde el inicio del ensayo</h3>
+        <div class="scroll" id="research-cycles"></div><h3>Calentamiento y enfriamiento observados</h3><div class="scroll" id="research-thermal"></div>
+      </div>
+      <div class="panel"><h2>Relación entre pH y temperatura</h2>
+        <p>El análisis usa pares reales válidos. La química del agua y la sensibilidad térmica del electrodo descrita por Nernst pueden contribuir por separado. La asociación observada no establece causalidad ni se usa como compensación.</p>
+        <div class="scroll" id="research-relation"></div>
+        <div class="charts"><div id="research-aligned" class="plot" aria-label="pH y temperatura alineados"></div><div id="research-scatter" class="plot" aria-label="Dispersión de pH y temperatura"></div></div>
+      </div>
+      <div class="panel"><div class="panel-head"><h2>Estadísticos por procedencia</h2><label>Agrupación<select id="bucket"><option value="global">Global</option><option value="horario">Horaria</option><option value="diario">Diaria</option></select></label></div><div class="scroll" id="stats"></div></div>
+    </section>
     <section id="historial" hidden><div class="panel"><div class="panel-head"><h2>Mensajes recibidos</h2><button id="history-csv">Descargar CSV del grupo</button></div><div class="scroll" id="records"></div><div class="pager"><button id="prev">Anterior</button><span id="page"></span><button id="next">Siguiente</button></div></div></section>
     <section id="estado" hidden><div class="panel"><h2>Continuidad de transmisión</h2><div id="system" class="facts"></div><p>La pérdida se estima entre mensajes del mismo grupo cuando su separación supera 1,5 veces el intervalo nominal. El canal registra transmisiones y permite observar huecos en la serie.</p></div><div class="panel"><h2>Archivos del análisis completo</h2><div id="files" class="downloads"></div></div></section>
     <dialog id="detail"><div class="panel-head"><h2 id="detail-title"></h2><button id="close">Cerrar</button></div><p id="detail-gap-note" hidden></p><div class="plot large" id="detail-plot"></div><button id="detail-csv">CSV del intervalo visible</button></dialog>

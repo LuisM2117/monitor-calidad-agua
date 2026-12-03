@@ -120,14 +120,14 @@ class IndicadoresTest(unittest.TestCase):
         self.assertAlmostEqual(registro['cobertura']['cobertura_temporal_pct'], 100 * 115 / 150)
         self.assertEqual(hora['parametros']['pH']['cobertura_sin_datos']['cobertura_temporal_pct'], 0)
 
-    def test_segundos_reales_y_signo_positivo(self):
+    def test_tasa_incompleta_sin_ventana_final(self):
         tiempos = [INICIO + timedelta(seconds=s) for s in (0, 32, 67)]
         datos = periodos(tiempos, {ORP: list(zip(tiempos, [10, -3, 20]))},
                          INICIO, INICIO + timedelta(seconds=70))
         hora = next(p for p in datos if p['tipo'] == 'horario')
         result = serie(hora, ORP)['VD-I6']
-        self.assertAlmostEqual(result['valor_mV_h'], 36000 / 67)
-        self.assertEqual(result['estado'], 'incompleto')
+        self.assertIsNone(result['valor_mV_h'])
+        self.assertEqual(result['estado'], 'extremos_sin_cobertura')
 
     def test_marcas_coincidentes_y_unico_instante(self):
         tiempos = [INICIO, INICIO, INICIO + PASO]
@@ -194,7 +194,7 @@ class IndicadoresTest(unittest.TestCase):
             self.assertEqual(summary['Temperatura']['desv_est'], statistics.stdev([20, 22]))
             section = json.loads((folder / 'resumen_dashboard.json').read_text(encoding='utf-8'))
             section = section['indicadores_investigacion']
-            self.assertEqual(section['version'], 2)
+            self.assertEqual(section['version'], 3)
             self.assertEqual(section['regla_csv_sin_etiqueta'], 'procedencia_del_prototipo')
             self.assertEqual(section['periodos'][0]['parametros']['Temperatura']['filas_sin_lectura_valida'], 1)
             self.assertEqual(section['periodos'][-1]['condicion_declarada'], 'C01')

@@ -2,6 +2,7 @@
 import argparse
 import ipaddress
 import json
+import math
 import os
 import re
 import shutil
@@ -13,7 +14,7 @@ from pathlib import Path
 
 from plotly.offline import get_plotlyjs
 from analizar import LIMA, NoRecords, analyze, download, parse_time
-from canales import HISTORICO, catalog, control_url, local_catalog
+from canales import HISTORICO, canal_valido, catalog, control_url, local_catalog
 from ensayos import cargar as cargar_ensayos
 from verificar import verify, verify_latest
 
@@ -40,6 +41,33 @@ def revisar_contenido(content, label, private=()):
 def revisar_publicacion(paths, private=()):
     for path in paths:
         revisar_contenido(path.read_bytes(),path.name,private)
+
+
+def load_evidence(path):
+    """Incorpora evidencia aprobada sin publicar adjuntos ni metadatos libres."""
+    if not path:
+        return []
+    try:
+        items=json.loads(path.read_text(encoding='utf-8-sig'))
+        if not isinstance(items,list):
+            raise ValueError()
+        output=[]
+        for item in items:
+            result=item['result']
+            if (item['id'] not in {f'VI-I{i}' for i in (1,3,4,5,6,7)} or
+                item['origin'] not in ('REAL','SIM','TEORICO','AUTOMATIZADA') or
+                type(result) not in (str,float,int) or
+                len(str(result))>80 or
+                any(not isinstance(item[k],str) or not 0<len(item[k])<=160 for k in ('method','state','unit'))):
+                raise ValueError()
+            if (type(result) is float and not math.isfinite(result) or
+                'channel' in item and not canal_valido(item['channel']) or
+                'trial' in item and not re.fullmatch(r'[A-Z0-9_-]{1,11}',item['trial'])):
+                raise ValueError()
+            output.append({k:item[k] for k in ('id','result','origin','method','state','unit','channel','trial') if k in item})
+        return output
+    except (OSError,TypeError,ValueError,KeyError):
+        raise ValueError('Archivo de evidencia inválido. Revisa indicador, resultado y procedencia.') from None
 
 
 def build_live(staging, args):
@@ -88,6 +116,7 @@ def build():
     parser.add_argument('--input-csv',type=Path)
     parser.add_argument('--channel',help='Canal de origen del CSV')
     parser.add_argument('--trials-file',type=Path,help='Catálogo local de intervalos de ensayo')
+    parser.add_argument('--evidence-file',type=Path,help='Resultados instrumentales revisados para publicación')
     parser.add_argument('--hours',type=float)
     parser.add_argument('--start')
     parser.add_argument('--end')
@@ -113,7 +142,10 @@ def build():
         else:
             manifest,total,private = build_live(staging,args)
         (staging/'canales.json').write_text(json.dumps(manifest),encoding='utf-8')
-        for name in ('index.html','estilo.css','app.js'):
+        evidence_file = args.evidence_file or (ROOT/'evidencia_investigacion.json' if
+                                               (ROOT/'evidencia_investigacion.json').is_file() else None)
+        (staging/'evidencia.json').write_text(json.dumps(load_evidence(evidence_file),ensure_ascii=False),encoding='utf-8')
+        for name in ('index.html','estilo.css','app.js','investigacion.js'):
             shutil.copyfile(ROOT/'web'/name,staging/name)
         (staging/'plotly.min.js').write_text(get_plotlyjs(),encoding='utf-8')
         revisar_publicacion((p for p in staging.rglob('*') if p.is_file()),private)

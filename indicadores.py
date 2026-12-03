@@ -79,6 +79,23 @@ def frecuencia(tiempos, inicio, fin, consulta_inicio, consulta_fin, nominal):
     }
 
 
+def tasa_extremos(tiempos,valores,inicio,fin,nominal):
+    ventana=timedelta(minutes=5)
+    if fin-inicio < 2*ventana:
+        return None
+    a,b=bisect_left(tiempos,inicio+ventana),bisect_left(tiempos,fin-ventana)
+    segmentos=((tiempos[:a],valores[:a],inicio,inicio+ventana),
+               (tiempos[b:],valores[b:],fin-ventana,fin))
+    promedios=[]
+    for stamps,datos,izq,der in segmentos:
+        calidad,_=cobertura(list(dict.fromkeys(stamps)),izq,der,izq,der,nominal)
+        if calidad['instantes_distintos']<2 or calidad['cobertura_temporal_pct']<50:
+            return None
+        promedios.append((statistics.mean((t-inicio).total_seconds() for t in stamps),statistics.mean(datos)))
+    (t1,x1),(t2,x2)=promedios
+    return (x2-x1)*3600/(t2-t1) if t2>t1 else None
+
+
 def serie_temporal(nombre, tiempos, valores, inicio, fin, consulta_inicio, consulta_fin,
                    nominal, resumen, tipo):
     unicos = list(dict.fromkeys(tiempos))
@@ -90,7 +107,7 @@ def serie_temporal(nombre, tiempos, valores, inicio, fin, consulta_inicio, consu
         if n > 1:
             dispersion = resumen['desv_est'] if resumen else statistics.stdev(valores)
         resultado['VI-I2'] = dispersion
-    calcular_vd = tipo in ('horario', 'diario', 'movil_24h')
+    calcular_vd = tipo in ('horario', 'diario', 'movil_24h','seleccionado','consulta')
     if calcular_vd and nombre == 'Temperatura':
         delta = None
         if n > 1:
@@ -99,18 +116,20 @@ def serie_temporal(nombre, tiempos, valores, inicio, fin, consulta_inicio, consu
             'valor_C': delta,
             'estado': calidad['estado_periodo'] if delta is not None else 'muestras_insuficientes',
         }
-    if calcular_vd and nombre == 'ORP':
+    rates={'ORP':('VD-I6','valor_mV_h'),'pH':('VD-I7','valor_pH_h'),'Turbidez':('VD-I8','valor_NTU_h')}
+    if calcular_vd and nombre in rates:
         tasa = None
         if len(unicos) < 2:
             estado = 'muestras_insuficientes'
         elif n != len(unicos):
             estado = 'marcas_coincidentes'
-        elif calidad['huecos_mayores_umbral']:
-            estado = 'discontinuidad_interna'
         else:
-            estado = calidad['estado_periodo']
-            tasa = (valores[-1] - valores[0]) * 3600 / calidad['tramo_observado_s']
-        resultado['VD-I6'] = {'valor_mV_h': tasa, 'estado': estado}
+            tasa = tasa_extremos(tiempos,valores,inicio,fin,nominal)
+            estado = (calidad['estado_periodo'] if tasa is not None else
+                      'discontinuidad_interna' if calidad['huecos_mayores_umbral'] else
+                      'extremos_sin_cobertura')
+        indicador,campo=rates[nombre]
+        resultado[indicador] = {campo:tasa,'estado':estado}
     return resultado
 
 
@@ -186,17 +205,16 @@ def calcular(grupos, grupos_registro, campos, inicio, fin, nominal, horario, dia
                 periodo['parametros'][nombre] = parametro
             resultados.append({'ensayo': ensayo, 'reservorio': reservorio, **periodo})
     return {
-        'version': 2,
+        'version': 3,
         'zona_horaria': 'Perú (UTC−05:00)',
         'nominales_s': {'adquisicion': 2, 'refresco_OLED': 0.5, 'registro': nominal,
                         'actualizacion_web_programada': 900},
         'umbral_hueco_s': 1.5 * nominal,
         'VI-I2_interpretacion': 'Dispersión muestral (n−1). La repetibilidad requiere un ensayo controlado.',
-        'procedencia': {'REAL': 'Medición física declarada', 'SIM': 'Simulación por potenciómetro en el prototipo',
+        'procedencia': {'REAL': 'Medición física declarada', 'SIM': 'Simulación histórica del prototipo',
+                        'SIM_MANUAL':'Potenciómetros para diagnóstico','SIM_AUTO':'Modelo sintético reproducible',
                         'NO_IDENTIFICADO': 'Procedencia ausente o desconocida'},
         'pendientes': {
-            'VD-I7': 'Ecuación indirecta de degradación por óxidos',
-            'VD-I8': 'Ecuación indirecta de degradación por sales',
             'VI-I1': 'Pruebas con referencias',
             'VI-I3': 'Rango de voltaje adaptado al ADC',
             'VI-I4': 'Fluctuación del voltaje de salida',

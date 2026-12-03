@@ -226,7 +226,7 @@ def analyze(feeds, start, end, interval, output, channel, trial=None, demo=False
     csvout(output/'resumen_global.csv',basecols+metric_cols,stats)
     for name,data in [('horario',hourly),('diario',daily)]: csvout(output/f'resumen_{name}.csv',['periodo_inicio_peru']+basecols+metric_cols,data)
     csvout(output/'calidad_transmision.csv',list(quality[0]),quality)
-    dashboard={'modo':'PRUEBA_SINTETICA' if demo else 'DATOS_THINGSPEAK','canal':str(channel),'generado_peru':datetime.now(LIMA).isoformat(),'consulta_inicio':start.isoformat(),'consulta_fin_exclusivo':end.isoformat(),'intervalo_nominal_s':interval,'registros':len(rows),'global':stats,'horario':hourly,'diario':daily,'calidad':quality,'series':series,'advertencia':'REAL identifica procedencia, no demuestra calibracion ni potabilidad. SIM es solo prueba. I7/I8 no evaluados.'}
+    dashboard={'modo':'PRUEBA_SINTETICA' if demo else 'DATOS_THINGSPEAK','canal':str(channel),'generado_peru':datetime.now(LIMA).isoformat(),'consulta_inicio':start.isoformat(),'consulta_fin_exclusivo':end.isoformat(),'intervalo_nominal_s':interval,'registros':len(rows),'global':stats,'horario':hourly,'diario':daily,'calidad':quality,'series':series,'advertencia':'REAL identifica procedencia, no demuestra calibracion ni potabilidad. SIM identifica escenarios de prueba.'}
     if archived:
         dashboard['modo'] = 'ARCHIVO_LOCAL'
     dashboard['indicadores_investigacion'] = calcular_indicadores(
@@ -259,7 +259,7 @@ def analyze(feeds, start, end, interval, output, channel, trial=None, demo=False
     for title, data in [('Horario',hourly),('Diario',daily)]:
         report+='<details><summary>Resumen '+title.lower()+'</summary>'+table(data,['periodo_inicio_peru']+keys,['Inicio (Perú)']+labels)+'</details>'
     report+='<h2>Continuidad de transmisión</h2><p>Entre el primer y el último mensaje de cada grupo se estiman envíos omitidos en separaciones superiores a 1,5 intervalos nominales. Los extremos corresponden a la primera aparición en caso de empate.</p>'+table(quality,['ensayo','reservorio','mensajes','perdidos_estimados','cobertura_tramo_observado_pct_aprox','intervalos_mayores_1_5x','mayor_separacion_s'],['Ensayo','Reservorio','Recibidos','Pérdidas estimadas','Cobertura %','Intervalos largos','Máx. separación (s)'])
-    report+='<h2>Archivos</h2><p>'+ ' · '.join(f'<a href="{f}">{f}</a>' for f in ['datos_limpios.csv','resumen_global.csv','resumen_horario.csv','resumen_diario.csv','calidad_transmision.csv','resumen_dashboard.json'])+'</p><p>Los grupos horarios y diarios se forman por hora y fecha calendario de Perú; el primero y último pueden ser parciales. I7 e I8 no se calculan sin mediciones apropiadas.</p></main></html>'
+    report+='<h2>Archivos</h2><p>'+ ' · '.join(f'<a href="{f}">{f}</a>' for f in ['datos_limpios.csv','resumen_global.csv','resumen_horario.csv','resumen_diario.csv','calidad_transmision.csv','resumen_dashboard.json'])+'</p><p>Los grupos horarios y diarios se forman por hora y fecha calendario de Perú; el primero y último pueden ser parciales. Las tasas requieren cobertura en ambas ventanas de cinco minutos.</p></main></html>'
     (output/'informe.html').write_text(report,encoding='utf-8')
     return dashboard
 
