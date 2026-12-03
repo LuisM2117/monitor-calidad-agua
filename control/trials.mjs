@@ -31,7 +31,8 @@ function instant(value) {
 
 export function parseAction(input) {
   const {action, trial} = input || {};
-  if (typeof trial !== 'string' || !label.test(trial)) throw new Error('Identificador de ensayo inválido.');
+  if (typeof trial !== 'string' || !label.test(trial) || ['FUERA-ENS','SIN_ENSAYO'].includes(trial))
+    throw new Error('Identificador de ensayo inválido o reservado.');
   if (action === 'start' || action === 'finish') return {action,trial};
   if (action !== 'save') throw new Error('Acción de ensayo inválida.');
   const {channel,reservoir,kind} = input;
@@ -81,6 +82,7 @@ export async function changeTrial(tx, input, keys, now = Date.now()) {
       }
     } else if (old && trialState(old,now) !== 'borrador') {
       // La configuración capturada queda fija. La descripción puede corregirse.
+      if (keys) return [409,{error:'Las claves no se cambian mientras se edita un ensayo iniciado.'}];
       const annotated = {...old,name:saved.name,metadata:saved.metadata};
       await tx.put(path,annotated);
       return [200,annotated];
@@ -101,6 +103,10 @@ export async function changeTrial(tx, input, keys, now = Date.now()) {
     if (other && !['borrador','finalizado'].includes(trialState(other,now)))
       return [409,{error:'Finaliza el ensayo en el ESP32 antes de iniciar otro.'}];
     if (!await tx.get('channel/'+old.channel)) return [422,{error:'Registra las claves del canal.'}];
+    const trials = await tx.list({prefix:'trial/'});
+    if ([...trials.values()].some(t=>t.kind==='history' && t.channel===old.channel &&
+        Date.parse(t.start)<now+old.hours*HOUR && Date.parse(t.end)>now))
+      return [409,{error:'La captura se superpone a un intervalo retrospectivo del canal.'}];
   } else if (current !== 'activo' || desired?.trial !== trial) {
     return [409,{error:'El ESP32 debe confirmar el inicio antes de poder finalizar.'}];
   }
