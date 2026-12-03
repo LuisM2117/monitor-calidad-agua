@@ -17,7 +17,7 @@ concurrency:
 jobs:
   analizar:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -32,10 +32,12 @@ jobs:
         env:
           THINGSPEAK_READ_API_KEY: ${{ secrets.THINGSPEAK_READ_API_KEY }}
           THINGSPEAK_CHANNEL_ID: '3592424'
+          THINGSPEAK_CHANNELS_JSON: ${{ secrets.THINGSPEAK_CHANNELS_JSON }}
+          AGUA_CONTROL_URL: ${{ vars.AGUA_CONTROL_URL }}
+          AGUA_PUBLISH_TOKEN: ${{ secrets.AGUA_PUBLISH_TOKEN }}
         run: |
           python -c "import subprocess; from pathlib import Path; from preparar_sitio import revisar_publicacion; revisar_publicacion(Path(p) for p in subprocess.check_output(['git','ls-files','-z']).decode().split(chr(0)) if p)"
-          python preparar_sitio.py --hours 168 --output _site
-          python verificar.py _site/datos --ultima-entrada
+          python preparar_sitio.py --verify-latest --output _site
       - uses: actions/upload-pages-artifact@v4
         with:
           path: _site

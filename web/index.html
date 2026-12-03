@@ -18,7 +18,11 @@
   </div></nav>
   <main class="wrap">
     <div class="heading"><div><p class="eyebrow" id="source">ESTACIÓN DE MONITOREO</p><h1 id="title">Resumen general</h1><p id="period"></p></div>
-    <label>Ensayo / reservorio<select id="group" disabled aria-label="Ensayo y reservorio"></select></label></div>
+    <div>
+      <label hidden id="channel-label">Canal de ThingSpeak<select id="channel"></select></label>
+      <label>Ensayo / reservorio<select id="group" disabled aria-label="Ensayo y reservorio"></select></label>
+      <a id="manage-trials" hidden rel="noreferrer">Gestionar ensayos</a>
+    </div></div>
     <p role="status" id="message">Cargando mediciones…</p>
     <section id="resumen" aria-label="Resumen general">
       <div class="cards" id="cards"></div>

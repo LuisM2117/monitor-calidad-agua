@@ -1,24 +1,28 @@
 """Construye una carpeta estática verificada a partir de una descarga o un CSV histórico."""
 import argparse
 import ipaddress
+import json
 import os
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from plotly.offline import get_plotlyjs
-from verificar import verify
+from analizar import LIMA, NoRecords, analyze, download, parse_time
+from canales import HISTORICO, catalog, control_url, local_catalog
+from verificar import verify, verify_latest
 
 ROOT = Path(__file__).resolve().parent
 
 
 def revisar_contenido(content, label, private=()):
-    secrets = [value.strip().encode() for name in ('THINGSPEAK_READ_API_KEY','THINGSPEAK_READ_KEY')
-               if (value:=os.getenv(name,'').strip())]
+    secrets = [value.encode() for value in local_catalog().values()]
+    if token := os.getenv('AGUA_PUBLISH_TOKEN'):
+        secrets.append(token.encode())
     forbidden = re.compile(rb'(?i)(?:[a-z]:[\\/]+users[\\/]|/home/runner[/]work/|-----BEGIN (?:RSA |EC )?PRIVATE KEY-----|(?:api_key|password|wifi_ssid|wifi_password|thingspeak_(?:read|write)(?:_api)?_key)\s*["\']?\s*[:=]\s*["\'][A-Za-z0-9_+./@!#%=-]{6,}["\'])')
     tokens = re.compile(rb'(?i)(?:gh[pousr]_[a-z0-9]{25,}|github_pat_[a-z0-9_]{30,}|[?&]api_key=[a-z0-9]{16}\b|\[(?:::1|f[cd][0-9a-f]{2}:[0-9a-f:]+|fe[89ab][0-9a-f]:[0-9a-f:]+)\])')
     if forbidden.search(content) or tokens.search(content) or any(secret in content for secret in (*secrets,*private)):
@@ -32,18 +36,59 @@ def revisar_contenido(content, label, private=()):
             raise ValueError('Posible dirección local en '+label)
 
 
-def revisar_publicacion(paths):
+def revisar_publicacion(paths, private=()):
     for path in paths:
-        revisar_contenido(path.read_bytes(),path.name)
+        revisar_contenido(path.read_bytes(),path.name,private)
+
+
+def build_live(staging, args):
+    channels = catalog()
+    primary = os.getenv('THINGSPEAK_CHANNEL_ID') or HISTORICO
+    if primary not in channels:
+        raise ValueError('Falta la Read API Key del canal principal.')
+    if args.hours is not None and (not 0 < args.hours < float('inf')):
+        raise ValueError('Las horas deben ser positivas y finitas.')
+    end = parse_time(args.end) if args.end else datetime.now(LIMA).replace(microsecond=0)
+    start = (parse_time(args.start) if args.start else end-timedelta(hours=args.hours)
+             if args.hours is not None else datetime(2010,1,1,tzinfo=LIMA))
+    if start >= end:
+        raise ValueError('El inicio debe ser anterior al fin.')
+    manifest = {'control':control_url(),'channels':[]}
+    if args.verify_latest and (args.start or args.hours is not None):
+        raise ValueError('La verificación de publicación requiere reconstruir el historial completo.')
+    total = 0
+    for channel, key in sorted(channels.items(),key=lambda pair:(pair[0] != primary,int(pair[0]))):
+        folder = 'datos' if channel == primary else 'datos/canales/'+channel
+        available = False
+        try:
+            feeds = download(channel,key,start,end,fresh_tail=not args.end,window_hours=24*180)
+            report_start = start
+            if feeds and not args.start and args.hours is None:
+                report_start = min(parse_time(feed['created_at']) for feed in feeds)
+            analyze(feeds,report_start,end,30,staging/folder,channel,public=True)
+            result = verify(staging/folder)
+            if args.verify_latest:
+                verify_latest(result,key,query_start=start)
+            total += result['registros']
+            available = True
+        except NoRecords:
+            if channel == primary:
+                raise
+        except OSError:
+            raise ValueError(f'Falló la descarga o verificación del canal {channel}.') from None
+        manifest['channels'].append({'id':channel,'path':folder,'available':available})
+    return manifest,total,tuple(key.encode() for key in channels.values())
 
 
 def build():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output',type=Path,help='Destino nuevo de la versión verificada')
     parser.add_argument('--input-csv',type=Path)
+    parser.add_argument('--channel',help='Canal de origen del CSV')
     parser.add_argument('--hours',type=float)
     parser.add_argument('--start')
     parser.add_argument('--end')
+    parser.add_argument('--verify-latest',action='store_true')
     args=parser.parse_args()
     destination=(args.output or ROOT/'vistas'/datetime.now().strftime('%Y%m%d_%H%M%S_%f')).resolve()
     if destination.exists():
@@ -53,19 +98,24 @@ def build():
         staging=Path(temp)/'sitio'
         data_dir=staging/'datos'
         command=[sys.executable,str(ROOT/'analizar.py'),'--non-interactive','--public-data','--output',str(data_dir)]
-        for flag,value in [('input-csv',args.input_csv),('hours',args.hours),('start',args.start),('end',args.end)]:
+        for flag,value in [('input-csv',args.input_csv),('channel',args.channel),
+                           ('hours',args.hours),('start',args.start),('end',args.end)]:
             if value is not None:
                 command.extend(('--'+flag,str(value)))
-        if args.hours is None and not args.input_csv and not args.start:
-            command.extend(('--hours','168'))
-        subprocess.run(command,check=True)
-        data=verify(data_dir)
+        if args.input_csv:
+            subprocess.run(command,check=True)
+            data=verify(data_dir)
+            manifest = {'control':'','channels':[{'id':data['canal'],'path':'datos','available':True}]}
+            total,private = data['registros'],()
+        else:
+            manifest,total,private = build_live(staging,args)
+        (staging/'canales.json').write_text(json.dumps(manifest),encoding='utf-8')
         for name in ('index.html','estilo.css','app.js'):
             shutil.copyfile(ROOT/'web'/name,staging/name)
         (staging/'plotly.min.js').write_text(get_plotlyjs(),encoding='utf-8')
-        revisar_publicacion(p for p in staging.rglob('*') if p.is_file())
+        revisar_publicacion((p for p in staging.rglob('*') if p.is_file()),private)
         staging.rename(destination)
-    print(f'Sitio verificado: {destination} ({data["registros"]} mensajes)')
+    print(f'Sitio verificado ({total} mensajes).')
 
 
 if __name__=='__main__':

@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gestión de ensayos · Monitoreo de agua</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; background: #f1f6f6; color: #123440; font: 1rem/1.5 system-ui,sans-serif }
+  main { max-width: 48rem; margin: auto; padding: 2rem 1rem }
+  section, form { background: white; border: 1px solid #cbdcde; border-radius: .6rem; padding: 1rem; margin-block: 1rem }
+  h1, h2 { line-height: 1.2; margin-top: 0 }
+  label { display: block; margin-bottom: .75rem }
+  input, select, button { font: inherit; padding: .5rem; border: 1px solid #63838b; border-radius: .3rem }
+  input, select { display: block; width: 100%; margin-top: .25rem }
+  button { background: #0d544e; color: white; cursor: pointer }
+  button:disabled { opacity: .5; cursor: default }
+  li { overflow-wrap: anywhere }
+</style>
+<script defer src="/admin.js"></script>
+<main>
+  <h1>Gestión de ensayos</h1>
+  <form id="login" autocomplete="off">
+    <label>Token de administración <input id="token" type="password" required minlength="32"></label>
+    <button>Conectar</button>
+  </form>
+  <p id="status" role="status"></p>
+  <div id="session" hidden>
+    <section>
+      <h2>Configuración del ESP32</h2>
+      <p id="device"></p>
+      <button id="refresh" type="button">Consultar confirmación</button>
+      <button id="logout" type="button">Cerrar sesión</button>
+    </section>
+    <form id="trial" autocomplete="off">
+      <h2>Asociar un ensayo y solicitar el cambio</h2>
+      <label>Ensayo <input id="trial-id" required maxlength="11" pattern="[A-Z0-9_\-]{1,11}"></label>
+      <label>Reservorio <input id="reservoir" required maxlength="11" pattern="[A-Z0-9_\-]{1,11}"></label>
+      <label>Canales configurados <select id="channels"></select></label>
+      <label>Channel ID <input id="channel" required inputmode="numeric" pattern="[1-9][0-9]{0,9}"></label>
+      <label>Write API Key <input id="write" type="password" pattern="[A-Za-z0-9]{16}" maxlength="16"></label>
+      <label>Read API Key <input id="read" type="password" pattern="[A-Za-z0-9]{16}" maxlength="16"></label>
+      <p>Para registrar un canal creado en ThingSpeak o actualizar sus credenciales, ingresa ambas claves. Si el canal ya está configurado, puedes dejar ambos campos vacíos.</p>
+      <button id="save">Guardar y solicitar cambio</button>
+    </form>
+    <section><h2>Ensayos configurados</h2><ul id="trials"></ul></section>
+  </div>
+</main>
+</html>

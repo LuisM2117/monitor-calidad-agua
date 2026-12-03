@@ -14,6 +14,7 @@ const time = local => Date.parse(local + '-05:00');
 const connectIntervals = () => $('continuity').value === 'connected';
 let data, rows = [], groups = [], page = 0, active = 'resumen', range, detailField;
 let bounds, pendingData, checking=false, version;
+let currentChannel = {path:'datos',available:true};
 const plots = new Map();
 
 function el(tag, text, cls) {
@@ -67,7 +68,7 @@ function exportChart(id, field) {
     const asUTC=v=>typeof v==='number'?v:Date.parse(v.replace(' ','T')+'Z');
     return !bounds || (x>=asUTC(bounds[0]) && x<=asUTC(bounds[1]));
   });
-  downloadCSV(visible,['entry_id','fecha_peru','ensayo','reservorio',field.name,field.name+'_origen'],field.name+'.csv');
+  downloadCSV(visible,['channel_id','entry_id','fecha_peru','ensayo','reservorio',field.name,field.name+'_origen'],field.name+'.csv');
 }
 function draw(id, field, list, bounds, connected=false, view) {
   const key=field.name+'_origen';
@@ -193,7 +194,7 @@ function init() {
   $('bucket').onchange=renderStats;
   $('continuity').onchange=()=>{if(data) renderCharts(true);};
   $('prev').onclick=()=>{page--;renderHistory();}; $('next').onclick=()=>{page++;renderHistory();};
-  $('history-csv').onclick=()=>downloadCSV(rows,['entry_id','fecha_peru','ensayo','reservorio',...fields.flatMap(f=>[f.name,f.name+'_origen'])],'historial.csv');
+  $('history-csv').onclick=()=>downloadCSV(rows,['channel_id','entry_id','fecha_peru','ensayo','reservorio',...fields.flatMap(f=>[f.name,f.name+'_origen'])],'historial.csv');
   $('detail-gap-note').textContent=$('gap-note').textContent;
   fields.forEach((field,i)=>{
     const box=el('article',undefined,'panel'), head=el('div',undefined,'panel-head'), graph=el('div',undefined,'plot');
@@ -218,14 +219,61 @@ function init() {
     updateRange(a,b);
   };
   for(const [file,label] of [['informe.html','Informe HTML'],['datos_limpios.csv','Mediciones CSV'],['resumen_dashboard.json','Análisis JSON'],['calidad_transmision.csv','Continuidad CSV']]){
-    const a=el('a',label); a.href='datos/'+file; $('files').append(a);
+    const a=el('a',label); a.dataset.file=file; $('files').append(a);
+  }
+  updateDownloads();
+}
+
+function updateDownloads() {
+  for(const link of $('files').children) link.href=currentChannel.path+'/'+link.dataset.file;
+}
+
+async function loadChannels() {
+  try {
+    const response = await fetch('canales.json',{cache:'no-cache'});
+    if(!response.ok) return;
+    const manifest = await response.json();
+    const channels = manifest.channels.filter(channel=>
+      /^[1-9][0-9]{0,9}$/.test(channel.id) &&
+      (channel.path==='datos' || channel.path==='datos/canales/'+channel.id));
+    if(manifest.control){
+      const control = new URL(manifest.control);
+      if(control.protocol==='https:' && !control.username && !control.password){
+        $('manage-trials').href = new URL('/admin',control).href;
+        $('manage-trials').hidden = false;
+      }
+    }
+    if(!channels.length) return;
+    const requested = new URLSearchParams(location.search).get('canal');
+    const selected = channels.find(channel=>channel.id===requested && channel.available) ||
+      channels.find(channel=>channel.available);
+    if(!selected) return;
+    for(const channel of channels){
+      const option = new Option('Canal '+channel.id+(channel.available?'':' · sin mediciones'),channel.id);
+      option.disabled = !channel.available;
+      $('channel').add(option);
+    }
+    $('channel').value = selected.id;
+    $('channel-label').hidden = false;
+    currentChannel = selected;
+    updateDownloads();
+    $('channel').onchange=()=>{
+      const next = channels.find(channel=>channel.id===$('channel').value && channel.available);
+      if(!next || next === currentChannel) return;
+      const url = new URL(location.href);
+      url.searchParams.set('canal',next.id);
+      location.assign(url);
+    };
+  } catch {
+    // Las publicaciones anteriores al catálogo siguen usando la ruta principal.
   }
 }
+
 async function checkPublication() {
   if(checking || document.hidden) return;
   checking=true;
   try {
-    const path='datos/resumen_dashboard.json'+(data?'?v='+Math.floor(Date.now()/60000):'');
+    const path=currentChannel.path+'/resumen_dashboard.json'+(data?'?v='+Math.floor(Date.now()/60000):'');
     const marker=response=>response.headers.get('etag') || response.headers.get('last-modified');
     if(version && data){
       const head=await fetch(path,{method:'HEAD',cache:'no-cache'});
@@ -237,6 +285,7 @@ async function checkPublication() {
     const response=await fetch(path,{cache:'no-cache'});
     if(!response.ok) throw Error();
     const next=await response.json();
+    if(currentChannel.id && String(next.canal)!==currentChannel.id) throw Error();
     if(!next.registros || !next.calidad?.length || !next.mediciones?.length) throw Error();
     version=marker(response);
     if(data && Date.parse(next.generado_peru)<=Date.parse(data.generado_peru)) return;
@@ -255,6 +304,8 @@ async function checkPublication() {
   } finally { checking=false; }
 }
 init();
-checkPublication();
-setInterval(checkPublication,60000);
-document.addEventListener('visibilitychange',()=>{ if(!document.hidden) checkPublication(); });
+loadChannels().then(()=>{
+  checkPublication();
+  setInterval(checkPublication,60000);
+  document.addEventListener('visibilitychange',()=>{ if(!document.hidden) checkPublication(); });
+});

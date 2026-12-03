@@ -38,8 +38,10 @@ def verify(folder):
         stamp = datetime.fromisoformat(row['fecha_peru'])
         check(start <= stamp < end and (previous is None or previous <= stamp), 'Fecha fuera de orden o intervalo.')
         previous = stamp
-        check(row['entry_id'] not in seen, 'ID duplicado.')
-        seen.add(row['entry_id'])
+        identity = row.get('channel_id',str(data['canal'])), row['entry_id']
+        check(identity[0] == str(data['canal']) and identity not in seen, 'Canal incorrecto o ID duplicado.')
+        check(sample.get('channel_id',str(data['canal'])) == identity[0], 'Canal distinto en CSV y JSON.')
+        seen.add(identity)
         for k in ('entry_id', 'fecha_peru', 'ensayo', 'reservorio'):
             check(str(sample[k]) == row[k], 'Identificación distinta en CSV y JSON.')
         times[row['ensayo'], row['reservorio']].append(stamp)
@@ -84,11 +86,13 @@ def verify(folder):
     return data
 
 
-def verify_latest(data):
+def verify_latest(data, key=None, query_start=None):
     from analizar import num, parse_time
     channel=str(data['canal'])
     check(channel.isascii() and channel.isdigit() and data['modo']=='DATOS_THINGSPEAK','Origen de publicación incorrecto.')
-    key=os.environ.get('THINGSPEAK_READ_API_KEY')
+    if key is None:
+        from canales import catalog
+        key=catalog().get(channel)
     check(bool(key),'Falta la clave de lectura para verificar la última entrada.')
     url=f'https://api.thingspeak.com/channels/{channel}/feeds/last.json?'+urlencode({'api_key':key})
     try:
@@ -100,7 +104,7 @@ def verify_latest(data):
     except (URLError,OSError,TypeError,ValueError,KeyError):
         raise ValueError('No se pudo confirmar la última entrada de ThingSpeak.') from None
     print(f'Última entrada directa del canal {channel}: ID {ident}, {stamp.isoformat()}.')
-    if parse_time(data['consulta_inicio']) <= stamp < parse_time(data['consulta_fin_exclusivo']):
+    if (query_start or parse_time(data['consulta_inicio'])) <= stamp < parse_time(data['consulta_fin_exclusivo']):
         row=next((r for r in data['mediciones'] if r['entry_id']==ident),None)
         check(row is not None and parse_time(row['fecha_peru'])==stamp,'La última entrada del canal falta en el intervalo publicado.')
         for index,field in enumerate(FIELDS,1):

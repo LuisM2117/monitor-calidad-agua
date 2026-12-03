@@ -9,13 +9,18 @@ from pathlib import Path
 from urllib.parse import urlencode
 from urllib.request import urlopen, Request
 from urllib.error import HTTPError, URLError
+from indicadores import calcular as calcular_indicadores
+from canales import canal_valido, catalog
 
 LIMA = timezone(timedelta(hours=-5), 'Peru UTC-5')
 FIELDS = [(1,'pH','pH','PH'), (2,'ORP','mV','ORP'), (3,'Turbidez','NTU','TURB'), (4,'Temperatura','°C','TEMP')]
 
-def parse_time(s):
-    t = datetime.fromisoformat(s.replace('Z','+00:00'))
-    return (t if t.tzinfo else t.replace(tzinfo=LIMA)).astimezone(LIMA)
+def parse_time(s, naive_tz=LIMA):
+    stamp = s.strip()
+    if stamp.endswith(' UTC'):
+        stamp = stamp[:-4] + '+00:00'
+    t = datetime.fromisoformat(stamp.replace('Z','+00:00'))
+    return (t if t.tzinfo else t.replace(tzinfo=naive_tz)).astimezone(LIMA)
 
 def num(x):
     try:
@@ -33,7 +38,7 @@ def source(tag):
     if tag in ('INVALIDO','ERR','ERROR','ESP','ND','NO','NO_CAL','CAL?','NO_SENSOR'): return 'INVALIDO'
     return 'NO_IDENTIFICADO'
 
-def download(channel, key, start, end, fresh_tail=False):
+def download(channel, key, start, end, fresh_tail=False, window_hours=24):
     def fetch(a,b,limit):
         p={'start':a.astimezone(timezone.utc).strftime('%Y-%m-%d %H:%M:%S'), 'end':b.astimezone(timezone.utc).strftime('%Y-%m-%d %H:%M:%S'), 'timezone':'UTC','results':limit,'status':'true'}
         if key: p['api_key']=key
@@ -52,7 +57,7 @@ def download(channel, key, start, end, fresh_tail=False):
     # ThingSpeak omite la caché en peticiones de hasta 100 registros.
     recent=max(start,end-timedelta(minutes=10)) if fresh_tail else end
     while a<end:
-        b=min(a+timedelta(hours=24),recent) if a<recent else end
+        b=min(a+timedelta(hours=window_hours),recent) if a<recent else end
         limit=8000 if a<recent else 100
         print(f'Consultando {a:%d/%m %H:%M} a {b:%d/%m %H:%M} (Peru)...',flush=True)
         for f in fetch(a,b,limit):
@@ -60,7 +65,7 @@ def download(channel, key, start, end, fresh_tail=False):
                 raise ValueError('ThingSpeak devolvió un mensaje incompleto.')
             stamp=parse_time(f['created_at'])
             if not start <= stamp < end: continue
-            ident=f['entry_id']
+            ident=(str(channel),f['entry_id'])
             previous=all_feeds.setdefault(ident,f)
             if previous != f:
                 raise ValueError('ThingSpeak devolvió contenido distinto para el mismo ID.')
@@ -88,18 +93,37 @@ def summarize(vals):
                 rango=high-low, delta_final_inicial=x[-1]-x[0] if n>1 else None, pendiente_por_h=slope)
 
 
-def read_archive(path):
+def read_archive(path, prototype_origins=False):
     """Reproduce una descarga previa, conservando la procedencia de cada campo."""
     with path.open(encoding='utf-8-sig', newline='') as stream:
         reader = csv.DictReader(stream)
         required = {'entry_id', 'fecha_peru', 'ensayo', 'reservorio'}
         for _, name, _, _ in FIELDS:
             required.update((name, name+'_origen'))
-        if not required.issubset(reader.fieldnames or []):
-            raise ValueError('El CSV no tiene el formato de datos_limpios.csv.')
+        headers = set(reader.fieldnames or ())
+        clean = required.issubset(headers)
+        raw = {'created_at', 'entry_id', *(f'field{i}' for i, _, _, _ in FIELDS)}
+        if not clean and not raw.issubset(headers):
+            raise ValueError('Se requiere un CSV de ThingSpeak (feeds) o datos_limpios.csv.')
         feeds = []
         for row in reader:
-            feed = {'entry_id': int(row['entry_id']), 'created_at': row['fecha_peru']}
+            if not clean:
+                feed = {k: row[k] for k in raw}
+                feed['channel_id'] = row.get('channel_id')
+                try:
+                    feed['entry_id'] = int(feed['entry_id'])
+                    feed['created_at'] = parse_time(feed['created_at'], timezone.utc).isoformat()
+                except (ValueError, TypeError, AttributeError):
+                    continue
+                labels = tags(row.get('status'))
+                if prototype_origins:
+                    for tag, origin in [('PH','REAL'), ('TEMP','REAL'), ('ORP','SIM'), ('TURB','SIM')]:
+                        labels.setdefault(tag, origin)
+                feed['status'] = ';'.join(f'{k}={v}' for k,v in labels.items())
+                feeds.append(feed)
+                continue
+            feed = {'entry_id': int(row['entry_id']), 'created_at': row['fecha_peru'],
+                    'channel_id':row.get('channel_id')}
             labels = {'ENS': row['ensayo'], 'RES': row['reservorio']}
             for i, name, _, tag in FIELDS:
                 feed[f'field{i}'] = row[name]
@@ -110,11 +134,21 @@ def read_archive(path):
             raise ValueError('El archivo de mediciones está vacío.')
         return feeds
 
-def analyze(feeds, start, end, interval, output, channel, trial=None, demo=False, public=False, archived=False):
+class NoRecords(ValueError):
+    pass
+
+
+def analyze(feeds, start, end, interval, output, channel, trial=None, demo=False, public=False,
+            archived=False, stability_windows=(), assumed_origins=False):
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
     import matplotlib.dates as mdates
+    start, end = start.astimezone(LIMA), end.astimezone(LIMA)
+    stability_windows = [
+        (f'C{i:02d}' if public else label, left.astimezone(LIMA), right.astimezone(LIMA))
+        for i, (label, left, right) in enumerate(stability_windows, 1)
+    ]
     output.mkdir(parents=True,exist_ok=True)
     rows=[]; seen=set()
     for f in feeds:
@@ -123,16 +157,20 @@ def analyze(feeds, start, end, interval, output, channel, trial=None, demo=False
         if not start<=t<end: continue
         s=tags(f.get('status')); ens=s.get('ENS','SIN_ENSAYO'); res=s.get('RES','SIN_RESERVORIO')
         if trial and ens!=trial.upper(): continue
+        channel_id = str(channel)
+        if f.get('channel_id') not in (None, '') and str(f['channel_id']) != channel_id:
+            raise ValueError('El archivo contiene registros de otro canal. Selecciona el canal original.')
         ident=f.get('entry_id')
-        if ident is not None and ident in seen: continue
-        if ident is not None: seen.add(ident)
-        r={'entry_id':ident,'fecha_peru':t.isoformat(),'ensayo':ens,'reservorio':res,'status':f.get('status') or '', '_t':t}
+        identity=channel_id,ident
+        if ident is not None and identity in seen: continue
+        if ident is not None: seen.add(identity)
+        r={'channel_id':channel_id,'entry_id':ident,'fecha_peru':t.isoformat(),'ensayo':ens,'reservorio':res,'status':f.get('status') or '', '_t':t}
         for i,name,unit,tag in FIELDS:
             r[name]=num(f.get(f'field{i}')); r[name+'_origen']=source(s.get(tag))
         rows.append(r)
     rows.sort(key=lambda r:r['_t'])
-    if not rows: raise ValueError('No hay registros para el periodo o ensayo seleccionado. Revisa el canal, fechas y Read API Key.')
-    cols=['entry_id','fecha_peru','ensayo','reservorio']+[k for _,name,_,_ in FIELDS for k in (name,name+'_origen')]+['status']
+    if not rows: raise NoRecords('No hay registros para el periodo o ensayo seleccionado. Revisa el canal, fechas y Read API Key.')
+    cols=['channel_id','entry_id','fecha_peru','ensayo','reservorio']+[k for _,name,_,_ in FIELDS for k in (name,name+'_origen')]+['status']
     if public:
         # Conserva los grupos sin exponer identificadores o texto libre de la estación.
         for field, prefix in [('ensayo','E'), ('reservorio','R')]:
@@ -149,16 +187,14 @@ def analyze(feeds, start, end, interval, output, channel, trial=None, demo=False
             origin=r[name+'_origen']; v=r[name]
             if v is not None and origin!='INVALIDO': groups[(r['ensayo'],r['reservorio'],name,unit,origin)].append((r['_t'],v))
     stats=[]; hourly=[]; daily=[]; quality=[]; figures=[]; series=[]
-    if not groups:
+    if not groups and not public:
         raise ValueError('El periodo contiene mensajes sin mediciones utilizables.')
-    metric_cols=['n','ultimo','fecha_ultimo','min','fecha_min','max','fecha_max','media','mediana','desv_est','rango','delta_final_inicial','pendiente_por_h','I5_deltaT_C','I6_pendiente_ORP_mV_h','pct_ph_fuera_6_5_8_5']
+    metric_cols=['n','ultimo','fecha_ultimo','min','fecha_min','max','fecha_max','media','mediana','desv_est','rango','delta_final_inicial','pendiente_por_h','pct_ph_fuera_6_5_8_5']
     basecols=['ensayo','reservorio','variable','unidad','origen']
     def statrow(base, vv):
         s=summarize(vv); row={**base,**s}
-        if base['origen']=='REAL':
-            if base['variable']=='Temperatura' and len(vv)>1: row['I5_deltaT_C']=s['rango']
-            if base['variable']=='ORP': row['I6_pendiente_ORP_mV_h']=s['pendiente_por_h']
-            if base['variable']=='pH': row['pct_ph_fuera_6_5_8_5']=100*sum(not 6.5<=v<=8.5 for _,v in vv)/len(vv)
+        if base['origen']=='REAL' and base['variable']=='pH':
+            row['pct_ph_fuera_6_5_8_5']=100*sum(not 6.5<=v<=8.5 for _,v in vv)/len(vv)
         return row
     for j,(key,vv) in enumerate(sorted(groups.items()),1):
         ens,res,name,unit,origin=key; base=dict(zip(basecols,key))
@@ -189,6 +225,13 @@ def analyze(feeds, start, end, interval, output, channel, trial=None, demo=False
     dashboard={'modo':'PRUEBA_SINTETICA' if demo else 'DATOS_THINGSPEAK','canal':str(channel),'generado_peru':datetime.now(LIMA).isoformat(),'consulta_inicio':start.isoformat(),'consulta_fin_exclusivo':end.isoformat(),'intervalo_nominal_s':interval,'registros':len(rows),'global':stats,'horario':hourly,'diario':daily,'calidad':quality,'series':series,'advertencia':'REAL identifica procedencia, no demuestra calibracion ni potabilidad. SIM es solo prueba. I7/I8 no evaluados.'}
     if archived:
         dashboard['modo'] = 'ARCHIVO_LOCAL'
+    dashboard['indicadores_investigacion'] = calcular_indicadores(
+        grupos=groups, grupos_registro=quality_groups, campos=FIELDS, inicio=start, fin=end,
+        nominal=interval, horario=hourly, diario=daily, ventanas=stability_windows,
+    )
+    dashboard['indicadores_investigacion']['regla_csv_sin_etiqueta'] = (
+        'procedencia_del_prototipo' if assumed_origins else 'procedencia_desconocida'
+    )
     dashboard['mediciones'] = [{k:r[k] for k in cols if k!='status'} for r in rows]
     (output/'resumen_dashboard.json').write_text(json.dumps(dashboard,ensure_ascii=False,separators=(',',':'),allow_nan=False),encoding='utf-8')
     esc=html.escape
@@ -229,6 +272,7 @@ def choose_period(args):
 def main(base_dir=None):
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--channel',default=os.getenv('THINGSPEAK_CHANNEL_ID','3592424'))
+    p.add_argument('--all-channels',action='store_true',help='Procesa por separado los canales del catálogo privado')
     p.add_argument('--hours',type=float)
     p.add_argument('--start',help='Hora de Perú o fecha ISO con zona')
     p.add_argument('--end',help='Fin exclusivo')
@@ -239,13 +283,22 @@ def main(base_dir=None):
     p.add_argument('--non-interactive',action='store_true')
     p.add_argument('--public-data',action='store_true',help='Anonimiza grupos y excluye texto libre')
     mode=p.add_mutually_exclusive_group()
-    mode.add_argument('--input-csv',type=Path,help='Reprocesa una descarga anterior')
+    mode.add_argument('--input-csv',type=Path,help='Reprocesa datos_limpios.csv o un CSV feeds de ThingSpeak')
     mode.add_argument('--demo',action='store_true',help='Prueba sintética local')
+    p.add_argument('--csv-prototipo',action='store_true',
+                   help='Completa las etiquetas de procedencia ausentes en un CSV feeds de este prototipo')
+    p.add_argument('--ventana-estabilidad',nargs=3,action='append',default=[],
+                   metavar=('CONDICION','INICIO','FIN_EXCLUSIVO'),
+                   help='Evalúa VI-I2 durante una condición declarada. Se puede repetir.')
     a=p.parse_args()
-    if not a.channel.isascii() or not a.channel.isdigit() or a.interval<=0 or (a.hours is not None and (not math.isfinite(a.hours) or a.hours<=0)):
+    if not canal_valido(a.channel) or a.interval<=0 or (a.hours is not None and (not math.isfinite(a.hours) or a.hours<=0)):
         p.error('Canal numérico, horas e intervalo positivos.')
     try:
-        feeds=read_archive(a.input_csv) if a.input_csv else []
+        if a.all_channels and (a.input_csv or a.demo):
+            raise ValueError('--all-channels requiere una consulta a ThingSpeak.')
+        if a.csv_prototipo and not a.input_csv:
+            raise ValueError('--csv-prototipo requiere --input-csv.')
+        feeds=read_archive(a.input_csv, a.csv_prototipo) if a.input_csv else []
         times=[parse_time(r['created_at']) for r in feeds]
         if not (a.non_interactive or a.start or a.end or a.hours or a.demo or a.input_csv):
             choose_period(a)
@@ -258,16 +311,39 @@ def main(base_dir=None):
         else:
             start=end-timedelta(hours=a.hours or 24)
         if start>=end: raise ValueError('La fecha inicial debe ser anterior a la final.')
-        key=(os.getenv('THINGSPEAK_READ_API_KEY') or os.getenv('THINGSPEAK_READ_KEY','')).strip()
+        windows = []
+        for label, initial, final in a.ventana_estabilidad:
+            left, right = parse_time(initial), parse_time(final)
+            if not label.strip() or not left < right:
+                raise ValueError('Cada ventana de estabilidad requiere una condición y fechas en orden.')
+            windows.append((label.strip(), left, right))
+        keys=catalog() if not (a.demo or a.input_csv) else {}
+        key=keys.get(a.channel,'')
+        if not key and not a.all_channels and not (a.demo or a.input_csv) and len(keys) == 1:
+            if not any(os.getenv(name) for name in ('THINGSPEAK_CHANNEL_ID','THINGSPEAK_CHANNELS_JSON','AGUA_CONTROL_URL')):
+                key=keys.get('3592424','')
+        if a.all_channels and not keys:
+            raise ValueError('Falta configurar el catálogo privado de canales.')
         if a.demo:
             start=end-timedelta(minutes=3); feeds=[{'entry_id':i+1,'created_at':(start+timedelta(seconds=i*30)).isoformat(),'field1':6.1+i*.01,'field2':700+i*5,'field3':1+i*.1,'field4':28-i*.125,'status':'ENS=PRUEBA-SINTETICA;RES=DEMO;PH=REAL;ORP=SIM;TURB=SIM;TEMP=REAL;MODO=MIXTO'} for i in (0,1,3,4,5)]
             # The labels REAL only exercise the classifier; all fixture values are artificial.
-        elif not a.input_csv:
+        elif not a.input_csv and not a.all_channels:
             if not key and not a.non_interactive: key=getpass.getpass('Pega tu Read API Key de ThingSpeak (no se muestra al escribir): ').strip()
             if not key: raise ValueError('Falta la Read API Key. El canal privado requiere esa clave.')
             feeds=download(a.channel,key,start,end,fresh_tail=not a.end)
         out=a.output or (base_dir or Path(__file__).resolve().parent)/('PRUEBA_SINTETICA' if a.demo else 'resultados')/datetime.now(LIMA).strftime('%Y%m%d_%H%M%S_%f')
-        result=analyze(feeds,start,end,a.interval,out,a.channel,a.trial,a.demo,a.public_data,bool(a.input_csv))
+        if a.all_channels:
+            for channel, read_key in keys.items():
+                entries=download(channel,read_key,start,end,fresh_tail=not a.end)
+                try:
+                    result=analyze(entries,start,end,a.interval,out/channel,channel,a.trial,
+                                   public=a.public_data,stability_windows=windows)
+                    print(f'Canal {channel} · {result["registros"]} registros')
+                except NoRecords:
+                    print(f'Canal {channel} · sin registros en el intervalo')
+            return 0
+        result=analyze(feeds,start,end,a.interval,out,a.channel,a.trial,a.demo,a.public_data,
+                       bool(a.input_csv),windows,a.csv_prototipo)
         print(f'Registros procesados: {result["registros"]}')
         if not a.public_data:
             print(f'Resultados: {out.resolve()}\nInforme: {out.resolve()/"informe.html"}')

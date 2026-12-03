@@ -1,0 +1,95 @@
+'use strict';
+const $ = id => document.getElementById(id);
+let token = '';
+let busy = false;
+
+async function request(payload) {
+  const headers = {Authorization:'Bearer '+token};
+  if (payload) headers['Content-Type'] = 'application/json';
+  const response = await fetch('/trials',{
+    headers, method:payload ? 'POST' : 'GET', body:payload ? JSON.stringify(payload) : undefined,
+    redirect:'error', cache:'no-store',
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || 'El servicio rechazó la solicitud.');
+  return data;
+}
+
+async function refresh() {
+  const {desired,ack,channels,trials} = await request();
+  let detail = 'Todavía no hay una configuración solicitada.';
+  if (desired) {
+    detail = desired.trial+' / '+desired.reservoir+' · Canal '+desired.channel+' · Revisión '+desired.revision+'. ';
+    detail += ack?.revision === desired.revision
+      ? 'Última confirmación del ESP32: '+new Date(ack.at).toLocaleString('es-PE',{timeZone:'America/Lima'})+' (Perú).'
+      : 'Pendiente de confirmación del ESP32.';
+  }
+  $('device').textContent = detail;
+  const selected = $('channels').value;
+  $('channels').replaceChildren(new Option('Indicar Channel ID', ''),
+    ...channels.map(channel=>new Option('Canal '+channel,channel)));
+  $('channels').value = channels.includes(selected) ? selected : '';
+  $('trials').replaceChildren(...trials.map(trial=>{
+    const item = document.createElement('li');
+    const select = document.createElement('button');
+    select.type = 'button';
+    select.textContent = trial.trial+' / '+trial.reservoir+' · Canal '+trial.channel;
+    select.onclick = ()=>{
+      $('trial-id').value = trial.trial;
+      $('reservoir').value = trial.reservoir;
+      $('channels').value = $('channel').value = trial.channel;
+      $('write').value = $('read').value = '';
+    };
+    item.append(select);
+    return item;
+  }));
+}
+
+async function run(work) {
+  if (busy) return;
+  busy = true;
+  try {
+    $('status').textContent = '';
+    await work();
+  } catch (error) {
+    $('status').textContent = error instanceof TypeError
+      ? 'No se pudo conectar al servicio de configuración.' : error.message;
+  } finally {
+    busy = false;
+  }
+}
+
+$('login').onsubmit = event=>{
+  event.preventDefault();
+  run(async ()=>{
+    token = $('token').value;
+    $('token').value = '';
+    try { await refresh(); } catch (error) { token = ''; throw error; }
+    $('session').hidden = false;
+    $('login').hidden = true;
+  });
+};
+$('logout').onclick = ()=>{
+  if (busy) return;
+  token = '';
+  $('trial').reset();
+  $('session').hidden = true;
+  $('login').hidden = false;
+};
+$('channels').onchange = ()=>{
+  $('channel').value = $('channels').value;
+  $('write').value = $('read').value = '';
+};
+$('refresh').onclick = ()=>run(refresh);
+$('trial').onsubmit = event=>{
+  event.preventDefault();
+  run(async ()=>{
+    const payload = {trial:$('trial-id').value,reservoir:$('reservoir').value,channel:$('channel').value,
+      read:$('read').value,write:$('write').value};
+    $('read').value = $('write').value = '';
+    await request(payload);
+    $('status').textContent = 'Configuración guardada. Consulta la confirmación del ESP32 antes de iniciar el ensayo.';
+    await refresh();
+  });
+};
+setInterval(()=>{ if (token && !document.hidden) run(refresh); },15000);
