@@ -229,6 +229,8 @@ function renderResearch() {
       n_inicio:s.rate.n1,n_fin:s.rate.n2,cobertura_inicio:s.rate.c1,cobertura_fin:s.rate.c2})),
     ...cycles.map(([inicio,fin,amplitud,hora_minimo,hora_maximo,cobertura,estado])=>
       ({...pair,variable:'D2',id:'I5',label:'Ciclo térmico',unit:'°C',inicio,fin,amplitud,hora_minimo,hora_maximo,cobertura,estado})),
+    ...result.phases.map(p=>({...pair,variable:'D2',id:'I5',label:p.trend,unit:'°C/h',origin:'REAL',
+      inicio:stamp(p.start),fin:stamp(p.end),temperatura_inicial:p.first,temperatura_final:p.last,result:p.rate})),
     ...Object.entries(result.relation.fits).map(([name,f])=>({...pair,variable:'Complementario',label:fitNames[name],
       n:f.n,pearson:f.r,pendiente:f.slope,r2:f.r2,state:f.note})),
   ];
