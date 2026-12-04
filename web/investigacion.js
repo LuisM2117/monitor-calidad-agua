@@ -9,7 +9,8 @@ const Investigacion = (() => {
     ['Turbidez','NTU','Turbidez',x=>x<=5],
   ];
   const originName = {REAL:'REAL · experimental',SIM:'SIM · histórica',SIM_MANUAL:'SIM · potenciómetros',
-    SIM_AUTO:'SIM · automática',SIM_TERMO:'SIM · dependiente de pH y temperatura',NO_IDENTIFICADO:'Procedencia sin identificar'};
+    SIM_AUTO:'SIM · automática',SIM_TERMO:'SIM · modelo térmico anterior',
+    SIM_TERMO_ESP32:'SIM · modelo térmico en ESP32',NO_IDENTIFICADO:'Procedencia sin identificar'};
   const pending = {
     1:['D1','Porcentaje de error del sensor','%','Diferencia respecto a un patrón trazable, relativa al patrón.','Referencia y lecturas emparejadas'],
     3:['D2','Rango de voltaje adaptado al ADC','mV','Mínimo y máximo bajo condiciones controladas.','Medición en la entrada del ADC'],

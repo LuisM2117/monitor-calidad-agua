@@ -13,8 +13,10 @@ const lima = ms => new Date(ms - 5*3600000).toISOString().slice(0,19);
 const time = local => Date.parse(local + '-05:00');
 const connectIntervals = () => $('continuity').value === 'connected';
 const simulated = origin => origin?.startsWith('SIM');
-const originLabel = origin => ({SIM_AUTO:'SIM automática',SIM_MANUAL:'SIM manual',SIM_TERMO:'SIM térmica/pH'}[origin] || origin);
+const originLabel = origin => ({SIM_AUTO:'SIM automática',SIM_MANUAL:'SIM manual',SIM_TERMO:'SIM térmica anterior',
+  SIM_TERMO_ESP32:'SIM_TERMO · ESP32'}[origin] || origin);
 let data, rows = [], groups = [], page = 0, active = 'resumen', range, detailField;
+let retroById = new Map();
 let evidence = [];
 let bounds, pendingData, checking=false, version;
 let currentChannel = {path:'datos',available:true};
@@ -67,14 +69,18 @@ function downloadCSV(list, columns, filename) {
   setTimeout(()=>URL.revokeObjectURL(link.href),1000);
 }
 function exportChart(id, field) {
-  const {list}=plots.get(id);
+  const {list,retroKey}=plots.get(id);
   const bounds=$(id).layout.xaxis.range;
   const visible=list.filter(r=>{
     const x=Date.parse(wall(r.fecha_peru)+'Z');
     const asUTC=v=>typeof v==='number'?v:Date.parse(v.replace(' ','T')+'Z');
     return !bounds || (x>=asUTC(bounds[0]) && x<=asUTC(bounds[1]));
   });
-  downloadCSV(visible,['channel_id','entry_id','fecha_peru','ensayo','reservorio',field.name,field.name+'_origen'],field.name+'.csv');
+  const columns=['channel_id','entry_id','fecha_peru','ensayo','reservorio',field.name,field.name+'_origen'];
+  if (retroKey && visible.some(r=>retroById.has(r.entry_id))) {
+    columns.push(retroKey,'intervalo_omitido_s','pH_en_revision');
+    downloadCSV(visible.map(r=>({...r,...retroById.get(r.entry_id)})),columns,field.name+'.csv');
+  } else downloadCSV(visible,columns,field.name+'.csv');
 }
 function draw(id, field, list, bounds, connected=false, view) {
   const key=field.name+'_origen';
@@ -87,7 +93,7 @@ function draw(id, field, list, bounds, connected=false, view) {
     const {x,y}=readings.get(origin);
     if(previous) {
       const sameOrigin=previous.origin===origin;
-      const gap=missing || stamp-previous.stamp>1500*data.intervalo_nominal_s;
+      const gap=missing || r.termico_intervalo_omitido && origin==='SIM_TERMO_ESP32' || stamp-previous.stamp>1500*data.intervalo_nominal_s;
       if(x.length && (gap || !sameOrigin)) { x.push(null); y.push(null); }
       if(connected && gap && sameOrigin) {
         gapX.push(previous.date,date,null);
@@ -104,13 +110,29 @@ function draw(id, field, list, bounds, connected=false, view) {
     hovertemplate:'%{x|%d/%m/%Y %H:%M:%S} · Perú<br>%{y} '+field.unit+'<extra>'+origin+'</extra>'}));
   if(gapX.length) traces.push({x:gapX,y:gapY,type:'scatter',mode:'lines',connectgaps:false,
     name:'Sin datos',hoverinfo:'skip',line:{color:'#6b7280',width:1,dash:'dash'}});
+  const reference={ORP:650,Turbidez:5}[field.name];
+  const retroKey=reference ? field.name+'_SIM_TERMO_RETRO' : null;
+  if (retroKey && retroById.size) {
+    const x=[], y=[];
+    for (const r of list) {
+      const p=retroById.get(r.entry_id);
+      if (!p) continue;
+      if (p.intervalo_omitido_s) { x.push(null); y.push(null); }
+      x.push(wall(p.fecha_peru)); y.push(p[retroKey]);
+    }
+    if (y.some(Number.isFinite)) traces.push({x,y,type:'scatter',mode:'lines',connectgaps:false,
+      name:'SIM_TERMO · retrospectiva',line:{color:'#174e58',width:2,dash:'dash'},
+      hovertemplate:'%{x|%d/%m/%Y %H:%M:%S} · Perú<br>%{y:.2f} '+field.unit+'<extra>SIM_TERMO retrospectiva</extra>'});
+  }
   const layout={margin:{l:58,r:18,t:18,b:55},paper_bgcolor:'#fff',plot_bgcolor:'#fff',
     font:{family:'Segoe UI, sans-serif',color:'#284852'},showlegend:true,legend:{orientation:'h',y:1.15},
     dragmode:view?.dragmode??'zoom',xaxis:{type:'date',title:{text:'Hora de Perú'},
       range:view?.xaxis.range??bounds,autorange:view?.xaxis.autorange,gridcolor:'#e2ecec',nticks:5},
     yaxis:{title:{text:field.unit},range:view?.yaxis.range,autorange:view?.yaxis.autorange,gridcolor:'#dce9e9',zeroline:false},
     annotations:traces.length?[]:[{text:'Sin lecturas válidas en el intervalo',xref:'paper',yref:'paper',x:.5,y:.5,showarrow:false}]};
-  plots.set(id,{list});
+  if (reference && (readings.has('SIM_TERMO_ESP32') || traces.some(t=>t.name==='SIM_TERMO · retrospectiva')))
+    layout.shapes=[{type:'line',xref:'paper',x0:0,x1:1,y0:reference,y1:reference,line:{color:'#7a6678',width:1,dash:'dot'}}];
+  plots.set(id,{list,retroKey});
   return Plotly.react($(id),traces,layout,{responsive:true,scrollZoom:true,displaylogo:false,
     modeBarButtonsToRemove:['select2d','lasso2d'],toImageButtonOptions:{filename:field.name,format:'png'}})
     .then(graph=>{ if(graph.getClientRects().length) return Plotly.Plots.resize(graph); });
@@ -396,6 +418,8 @@ function applyData(payload) {
   const oldGroup=groups[Number($('group').value)];
   pendingData=null;
   data=payload;
+  retroById=new Map((payload.sim_termo_retro || []).map(r=>[r.entry_id,r]));
+  updateDownloads();
   groups=data.calidad;
   $('group').replaceChildren();
   groups.forEach((g,i)=>$('group').add(new Option(g.ensayo+' / '+g.reservorio,i)));
@@ -459,14 +483,17 @@ function init() {
     if(!(a<b && a>=bounds[0] && b<=bounds[1])){ $('range-status').textContent='Selecciona un intervalo dentro de las fechas de la consulta, con inicio anterior al fin.'; return; }
     updateRange(a,b);
   };
-  for(const [file,label] of [['informe.html','Informe HTML'],['datos_limpios.csv','Mediciones CSV'],['resumen_dashboard.json','Análisis JSON'],['calidad_transmision.csv','Continuidad CSV']]){
+  for(const [file,label] of [['informe.html','Informe HTML'],['datos_limpios.csv','Mediciones CSV'],['resumen_dashboard.json','Análisis JSON'],['calidad_transmision.csv','Continuidad CSV'],['sim_termo_retro.csv','SIM_TERMO retrospectiva CSV']]){
     const a=el('a',label); a.dataset.file=file; $('files').append(a);
   }
   updateDownloads();
 }
 
 function updateDownloads() {
-  for(const link of $('files').children) link.href=currentChannel.path+'/'+link.dataset.file;
+  for(const link of $('files').children) {
+    link.href=currentChannel.path+'/'+link.dataset.file;
+    if (link.dataset.file==='sim_termo_retro.csv') link.hidden=!retroById.size;
+  }
 }
 
 async function loadChannels() {

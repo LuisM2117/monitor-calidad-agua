@@ -213,7 +213,8 @@ def calcular(grupos, grupos_registro, campos, inicio, fin, nominal, horario, dia
         'VI-I2_interpretacion': 'Dispersión muestral (n−1). La repetibilidad requiere un ensayo controlado.',
         'procedencia': {'REAL': 'Medición física declarada', 'SIM': 'Simulación histórica del prototipo',
                         'SIM_MANUAL':'Potenciómetros para diagnóstico','SIM_AUTO':'Modelo sintético reproducible',
-                        'SIM_TERMO':'Escenario sintético dependiente del pH y la temperatura',
+                        'SIM_TERMO':'Escenario térmico sintético anterior',
+                        'SIM_TERMO_ESP32':'Escenario térmico acumulado ejecutado en ESP32',
                         'NO_IDENTIFICADO': 'Procedencia ausente o desconocida'},
         'pendientes': {
             'VI-I1': 'Pruebas con referencias',

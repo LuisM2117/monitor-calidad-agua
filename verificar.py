@@ -83,6 +83,23 @@ def verify(folder):
         check(q['mensajes']==len(stamps) and q['intervalos_mayores_1_5x']==len(long_gaps)
               and q['perdidos_estimados']==losses, 'Continuidad incoherente.')
     check(not times,'Faltan grupos de transmisión.')
+    retro = data.get('sim_termo_retro') or []
+    if retro:
+        from termo import es_fisico
+        exported = read_csv(folder,'sim_termo_retro.csv')
+        e02 = []
+        for sample in data['mediciones']:
+            if (sample['channel_id'],sample['ensayo'],sample['reservorio'])!=('3592424','E02','R02'):
+                continue
+            if es_fisico(sample):
+                break
+            e02.append(sample)
+        check(len(retro)==len(exported)==len(e02),'Cantidad de registros térmicos retrospectivos incorrecta.')
+        for point,row,sample in zip(retro,exported,e02):
+            for field in ('channel_id','entry_id','fecha_peru'):
+                check(point[field]==sample[field],'Identidad térmica retrospectiva incorrecta.')
+            for field,value in point.items():
+                check(row[field]==('' if value is None else str(value)),'Simulación retrospectiva distinta en CSV y JSON.')
     return data
 
 

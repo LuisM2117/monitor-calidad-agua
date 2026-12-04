@@ -7,6 +7,8 @@
 !verificar.py
 !canales.py
 !ensayos.py
+!termo.py
+!preparar_e02.py
 !ensayos_iniciales.json
 !evidencia_investigacion.json
 !control/
@@ -19,6 +21,7 @@
 !tests/test_indicadores.py
 !tests/test_canales.py
 !tests/test_ensayos.py
+!tests/test_termo.py
 !tests/investigacion.cjs
 !requirements*.txt
 !web/

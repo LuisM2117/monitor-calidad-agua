@@ -12,6 +12,7 @@ from urllib.error import HTTPError, URLError
 from indicadores import calcular as calcular_indicadores
 from canales import canal_valido, catalog
 from ensayos import Clasificacion, cargar as cargar_ensayos
+from termo import reconstruir
 
 LIMA = timezone(timedelta(hours=-5), 'Peru UTC-5')
 FIELDS = [(1,'pH','pH','PH'), (2,'ORP','mV','ORP'), (3,'Turbidez','NTU','TURB'), (4,'Temperatura','°C','TEMP')]
@@ -35,10 +36,21 @@ def tags(s):
 
 def source(tag):
     if tag == 'REAL': return 'REAL'
-    if tag in ('SIM_AUTO','SIM_MANUAL','SIM_TERMO'): return tag
+    if tag in ('SIM_AUTO','SIM_MANUAL','SIM_TERMO','SIM_TERMO_ESP32'): return tag
     if tag in ('SIM','DEMO'): return 'SIM'
     if tag in ('INVALIDO','ERR','ERROR','ESP','ND','NO','NO_CAL','CAL?','NO_SENSOR'): return 'INVALIDO'
     return 'NO_IDENTIFICADO'
+
+
+def medicion(feed, stamp, labels, channel):
+    row = {'channel_id':str(channel),'entry_id':feed.get('entry_id'),'fecha_peru':stamp.isoformat(),
+           'termico_esp32':labels.get('TERM')=='ESP32',
+           'termico_ph_revision':labels.get('TPH')=='REV',
+           'termico_intervalo_omitido':labels.get('TINT')=='OMITIDO'}
+    for i,name,_,tag in FIELDS:
+        row[name] = num(feed.get(f'field{i}'))
+        row[name+'_origen'] = source(labels.get(tag))
+    return row
 
 def download(channel, key, start, end, fresh_tail=False, window_hours=24):
     def fetch(a,b,limit):
@@ -130,6 +142,10 @@ def read_archive(path, prototype_origins=False):
             for i, name, _, tag in FIELDS:
                 feed[f'field{i}'] = row[name]
                 labels[tag] = row[name+'_origen']
+            for column,tag,value in [('termico_esp32','TERM','ESP32'),('termico_ph_revision','TPH','REV'),
+                                     ('termico_intervalo_omitido','TINT','OMITIDO')]:
+                if row.get(column)=='True':
+                    labels[tag] = value
             feed['status'] = ';'.join(f'{k}={v}' for k, v in labels.items())
             feeds.append(feed)
         if not feeds:
@@ -168,13 +184,21 @@ def analyze(feeds, start, end, interval, output, channel, trial=None, demo=False
         identity=channel_id,ident
         if ident is not None and identity in seen: continue
         if ident is not None: seen.add(identity)
-        r={'channel_id':channel_id,'entry_id':ident,'fecha_peru':t.isoformat(),'ensayo':ens,'reservorio':res,'status':f.get('status') or '', '_t':t}
-        for i,name,unit,tag in FIELDS:
-            r[name]=num(f.get(f'field{i}')); r[name+'_origen']=source(s.get(tag))
+        r=medicion(f,t,s,channel_id)
+        r.update(ensayo=ens,reservorio=res,status=f.get('status') or '',_t=t)
         rows.append(r)
-    rows.sort(key=lambda r:r['_t'])
+    rows.sort(key=lambda r:(r['_t'],r['entry_id'] or 0))
     if not rows: raise NoRecords('No hay registros para el periodo o ensayo seleccionado. Revisa el canal, fechas y Read API Key.')
-    cols=['channel_id','entry_id','fecha_peru','ensayo','reservorio']+[k for _,name,_,_ in FIELDS for k in (name,name+'_origen')]+['status']
+    cols=['channel_id','entry_id','fecha_peru','ensayo','reservorio']+[k for _,name,_,_ in FIELDS for k in (name,name+'_origen')]
+    cols+=['termico_esp32','termico_ph_revision','termico_intervalo_omitido','status']
+    e02 = next((item for item in classification.records if (item['channel'],item['trial'],item['reservoir'])
+                == ('3592424','E02','R02') and start<=item['start']),None)
+    retro = []
+    if e02:
+        retro,_ = reconstruir((r for r in rows if (r['ensayo'],r['reservorio'])==('E02','R02')
+                               and e02['start']<=r['_t']<e02['end']),parse_time,inicio=int(e02['start'].timestamp()))
+    if retro:
+        csvout(output/'sim_termo_retro.csv',list(retro[0]),retro)
     if public:
         # Conserva los grupos sin exponer identificadores o texto libre de la estación.
         for field, prefix in [('ensayo','E'), ('reservorio','R')]:
@@ -237,6 +261,7 @@ def analyze(feeds, start, end, interval, output, channel, trial=None, demo=False
         'procedencia_del_prototipo' if assumed_origins else 'procedencia_desconocida'
     )
     dashboard['mediciones'] = [{k:r[k] for k in cols if k!='status'} for r in rows]
+    dashboard['sim_termo_retro'] = retro
     dashboard['ensayos_configurados'] = [
         {**item,'start':item['start'].astimezone(LIMA).isoformat(),
          'end':item['end'].astimezone(LIMA).isoformat(),
@@ -261,7 +286,11 @@ def analyze(feeds, start, end, interval, output, channel, trial=None, demo=False
     for title, data in [('Horario',hourly),('Diario',daily)]:
         report+='<details><summary>Resumen '+title.lower()+'</summary>'+table(data,['periodo_inicio_peru']+keys,['Inicio (Perú)']+labels)+'</details>'
     report+='<h2>Continuidad de transmisión</h2><p>Entre el primer y el último mensaje de cada grupo se estiman envíos omitidos en separaciones superiores a 1,5 intervalos nominales. Los extremos corresponden a la primera aparición en caso de empate.</p>'+table(quality,['ensayo','reservorio','mensajes','perdidos_estimados','cobertura_tramo_observado_pct_aprox','intervalos_mayores_1_5x','mayor_separacion_s'],['Ensayo','Reservorio','Recibidos','Pérdidas estimadas','Cobertura %','Intervalos largos','Máx. separación (s)'])
-    report+='<h2>Archivos</h2><p>'+ ' · '.join(f'<a href="{f}">{f}</a>' for f in ['datos_limpios.csv','resumen_global.csv','resumen_horario.csv','resumen_diario.csv','calidad_transmision.csv','resumen_dashboard.json'])+'</p><p>Los grupos horarios y diarios se forman por hora y fecha calendario de Perú; el primero y último pueden ser parciales. Las tasas requieren cobertura en ambas ventanas de cinco minutos.</p></main></html>'
+    files = ['datos_limpios.csv','resumen_global.csv','resumen_horario.csv','resumen_diario.csv',
+             'calidad_transmision.csv','resumen_dashboard.json']
+    if retro:
+        files.append('sim_termo_retro.csv')
+    report+='<h2>Archivos</h2><p>'+ ' · '.join(f'<a href="{f}">{f}</a>' for f in files)+'</p><p>Los grupos horarios y diarios se forman por hora y fecha calendario de Perú; el primero y último pueden ser parciales. Las tasas requieren cobertura en ambas ventanas de cinco minutos.</p></main></html>'
     (output/'informe.html').write_text(report,encoding='utf-8')
     return dashboard
 
