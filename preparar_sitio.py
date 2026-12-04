@@ -98,7 +98,7 @@ def build_live(staging, args):
             analyze(feeds,report_start,end,30,staging/folder,channel,public=True,trial_catalog=trials)
             result = verify(staging/folder)
             for trial in (t for t in trials if t['channel']==channel and t['kind']=='history'):
-                count = sum(r['ensayo']==trial['trial'] and r['reservorio']==trial['reservorio']
+                count = sum(r['ensayo']==trial['trial'] and r['reservorio']==trial['reservoir']
                             for r in result['mediciones'])
                 print(f"Clasificación histórica · canal {channel} · ensayo {trial['trial']} · {count} filas")
             if args.verify_latest:

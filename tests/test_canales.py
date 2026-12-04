@@ -16,7 +16,7 @@ from preparar_sitio import build_live, revisar_publicacion
 class CanalesTest(unittest.TestCase):
     def test_publicacion_con_ids_repetidos_y_canal_vacio(self):
         keys = {'3592424':'A'*16,'3600001':'B'*16,'3600002':'C'*16}
-        args = SimpleNamespace(start=None,end='2026-12-03 12:00:00',hours=None,verify_latest=True)
+        args = SimpleNamespace(start=None,end='2026-12-04 12:00:00',hours=None,verify_latest=True)
 
         def download(channel,key,start,end,**kwargs):
             self.assertEqual(key, keys[channel])
@@ -26,6 +26,9 @@ class CanalesTest(unittest.TestCase):
             sample = {'entry_id':1,'created_at':'2026-11-01T12:00:00-05:00',
                       'field1':'6.8' if channel=='3592424' else '7.2',
                       'status':'ENS=ENS-001;RES=RES-001;PH=REAL'}
+            if channel == '3592424':
+                classified = {**sample,'entry_id':2,'created_at':'2026-12-03T16:15:00-05:00'}
+                return [sample,sample,classified]
             return [sample,sample]
 
         with (
@@ -37,7 +40,7 @@ class CanalesTest(unittest.TestCase):
         ):
             output = Path(folder)
             manifest,total,secrets = build_live(output,args)
-            self.assertEqual(total,2)
+            self.assertEqual(total,3)
             self.assertEqual(latest.call_count,2)
             self.assertFalse(manifest['channels'][2]['available'])
             for channel in manifest['channels'][:2]:
@@ -45,6 +48,9 @@ class CanalesTest(unittest.TestCase):
                 data = json.loads((location/'resumen_dashboard.json').read_text(encoding='utf-8'))
                 self.assertEqual(data['mediciones'][0]['entry_id'],1)
                 self.assertEqual(data['mediciones'][0]['channel_id'],channel['id'])
+                if channel['id']=='3592424':
+                    classified = data['mediciones'][1]
+                    self.assertEqual((classified['ensayo'],classified['reservorio'],classified['entry_id']),('E02','R02',2))
                 feed = read_archive(location/'datos_limpios.csv')
                 with self.assertRaisesRegex(ValueError,'otro canal'):
                     analyze(feed,parse_time('2026-11-01'),parse_time('2026-11-02'),30,output/'err','1')
