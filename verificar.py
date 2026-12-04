@@ -85,13 +85,13 @@ def verify(folder):
     check(not times,'Faltan grupos de transmisión.')
     retro = data.get('sim_termo_retro') or []
     if retro:
-        from termo import es_fisico
+        from termo import fin_retro
         exported = read_csv(folder,'sim_termo_retro.csv')
         e02 = []
         for sample in data['mediciones']:
             if (sample['channel_id'],sample['ensayo'],sample['reservorio'])!=('3592424','E02','R02'):
                 continue
-            if es_fisico(sample):
+            if fin_retro(sample):
                 break
             e02.append(sample)
         check(len(retro)==len(exported)==len(e02),'Cantidad de registros térmicos retrospectivos incorrecta.')

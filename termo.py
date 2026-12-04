@@ -73,7 +73,7 @@ def reconstruir(rows, parse_time, escenario='sedimentacion', semilla=1, inicio=0
     estado = Estado(u=3 if escenario == 'incorporacion' else 7)
     retro = []
     for r in rows:
-        if es_fisico(r):
+        if fin_retro(r):
             break
         anterior = estado.utc
         utc = int(parse_time(r['fecha_peru']).timestamp())
@@ -90,3 +90,7 @@ def reconstruir(rows, parse_time, escenario='sedimentacion', semilla=1, inicio=0
 
 def es_fisico(row):
     return row.get('termico_esp32') or 'SIM_TERMO_ESP32' in (row['ORP_origen'],row['Turbidez_origen'])
+
+
+def fin_retro(row):
+    return es_fisico(row) or row.get('termico_previo_usb')

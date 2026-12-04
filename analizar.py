@@ -45,6 +45,7 @@ def source(tag):
 def medicion(feed, stamp, labels, channel):
     row = {'channel_id':str(channel),'entry_id':feed.get('entry_id'),'fecha_peru':stamp.isoformat(),
            'termico_esp32':labels.get('TERM')=='ESP32',
+           'termico_previo_usb':labels.get('TERM')=='PREVIO',
            'termico_ph_revision':labels.get('TPH')=='REV',
            'termico_intervalo_omitido':labels.get('TINT')=='OMITIDO'}
     for i,name,_,tag in FIELDS:
@@ -142,7 +143,8 @@ def read_archive(path, prototype_origins=False):
             for i, name, _, tag in FIELDS:
                 feed[f'field{i}'] = row[name]
                 labels[tag] = row[name+'_origen']
-            for column,tag,value in [('termico_esp32','TERM','ESP32'),('termico_ph_revision','TPH','REV'),
+            for column,tag,value in [('termico_esp32','TERM','ESP32'),('termico_previo_usb','TERM','PREVIO'),
+                                     ('termico_ph_revision','TPH','REV'),
                                      ('termico_intervalo_omitido','TINT','OMITIDO')]:
                 if row.get(column)=='True':
                     labels[tag] = value
@@ -190,7 +192,7 @@ def analyze(feeds, start, end, interval, output, channel, trial=None, demo=False
     rows.sort(key=lambda r:(r['_t'],r['entry_id'] or 0))
     if not rows: raise NoRecords('No hay registros para el periodo o ensayo seleccionado. Revisa el canal, fechas y Read API Key.')
     cols=['channel_id','entry_id','fecha_peru','ensayo','reservorio']+[k for _,name,_,_ in FIELDS for k in (name,name+'_origen')]
-    cols+=['termico_esp32','termico_ph_revision','termico_intervalo_omitido','status']
+    cols+=['termico_esp32','termico_previo_usb','termico_ph_revision','termico_intervalo_omitido','status']
     e02 = next((item for item in classification.records if (item['channel'],item['trial'],item['reservoir'])
                 == ('3592424','E02','R02') and start<=item['start']),None)
     retro = []

@@ -68,6 +68,9 @@ class TermoTest(unittest.TestCase):
         self.assertEqual([r['entry_id'] for r in retro],[0,1])
         self.assertEqual(state['utc'],int(parse_time(rows[1]['fecha_peru']).timestamp()))
         self.assertEqual(rows[2]['ORP_origen'],'SIM')
+        rows[1]['termico_previo_usb'] = True
+        retro,state = reconstruir(rows,parse_time)
+        self.assertEqual([r['entry_id'] for r in retro],[0])
 
     @unittest.skipUnless(os.getenv('TERMO_CPP'),'requiere el ejecutable nativo de paridad')
     def test_paridad_cpp(self):
