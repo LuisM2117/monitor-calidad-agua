@@ -16,7 +16,7 @@ from plotly.offline import get_plotlyjs
 from analizar import LIMA, NoRecords, analyze, download, parse_time
 from canales import HISTORICO, canal_valido, catalog, control_url, local_catalog
 from ensayos import cargar as cargar_ensayos
-from verificar import verify, verify_latest
+from verificar import fetch_latest, verify, verify_latest
 
 ROOT = Path(__file__).resolve().parent
 
@@ -92,6 +92,12 @@ def build_live(staging, args):
         available = False
         try:
             feeds = download(channel,key,start,end,fresh_tail=not args.end,window_hours=24*180)
+            latest = fetch_latest(channel,key) if args.verify_latest and (feeds or channel==primary) else None
+            if (latest is not None and start <= parse_time(latest['created_at']) < end and
+                    not any(f['entry_id']==latest['entry_id'] for f in feeds)):
+                # La vista por fechas y la última entrada pueden reflejar
+                # actualizaciones diferentes durante la misma ejecución.
+                feeds.append(latest)
             report_start = start
             if feeds and not args.start and args.hours is None:
                 report_start = min(parse_time(feed['created_at']) for feed in feeds)
@@ -102,7 +108,7 @@ def build_live(staging, args):
                             for r in result['mediciones'])
                 print(f"Clasificación histórica · canal {channel} · ensayo {trial['trial']} · {count} filas")
             if args.verify_latest:
-                verify_latest(result,key,query_start=start)
+                verify_latest(result,key,query_start=start,latest=latest)
             total += result['registros']
             available = True
         except NoRecords:

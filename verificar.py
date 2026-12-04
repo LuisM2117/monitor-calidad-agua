@@ -86,23 +86,33 @@ def verify(folder):
     return data
 
 
-def verify_latest(data, key=None, query_start=None):
-    from analizar import num, parse_time
-    channel=str(data['canal'])
-    check(channel.isascii() and channel.isdigit() and data['modo']=='DATOS_THINGSPEAK','Origen de publicación incorrecto.')
+def fetch_latest(channel, key=None):
+    from analizar import parse_time
+    check(channel.isascii() and channel.isdigit(),'Origen de publicación incorrecto.')
     if key is None:
         from canales import catalog
         key=catalog().get(channel)
     check(bool(key),'Falta la clave de lectura para verificar la última entrada.')
-    url=f'https://api.thingspeak.com/channels/{channel}/feeds/last.json?'+urlencode({'api_key':key})
+    url=f'https://api.thingspeak.com/channels/{channel}/feeds/last.json?'+urlencode({'api_key':key,'status':'true'})
     try:
         with urlopen(url,timeout=30) as response:
             latest=json.load(response)
-        stamp=parse_time(latest['created_at'])
-        ident=latest['entry_id']
-        check(type(ident) is int,'ID de la última entrada incorrecto.')
+        parse_time(latest['created_at'])
+        check(type(latest['entry_id']) is int and latest['entry_id']>0,'ID de la última entrada incorrecto.')
+        check(latest.get('channel_id') is None or str(latest['channel_id'])==channel,'Canal de la última entrada incorrecto.')
     except (URLError,OSError,TypeError,ValueError,KeyError):
         raise ValueError('No se pudo confirmar la última entrada de ThingSpeak.') from None
+    return latest
+
+
+def verify_latest(data, key=None, query_start=None, latest=None):
+    from analizar import num, parse_time
+    channel=str(data['canal'])
+    check(channel.isascii() and channel.isdigit() and data['modo']=='DATOS_THINGSPEAK','Origen de publicación incorrecto.')
+    if latest is None:
+        latest=fetch_latest(channel,key)
+    stamp=parse_time(latest['created_at'])
+    ident=latest['entry_id']
     print(f'Última entrada directa del canal {channel}: ID {ident}, {stamp.isoformat()}.')
     if (query_start or parse_time(data['consulta_inicio'])) <= stamp < parse_time(data['consulta_fin_exclusivo']):
         row=next((r for r in data['mediciones'] if r['entry_id']==ident),None)

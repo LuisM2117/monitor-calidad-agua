@@ -27,16 +27,20 @@ class CanalesTest(unittest.TestCase):
                       'field1':'6.8' if channel=='3592424' else '7.2',
                       'status':'ENS=ENS-001;RES=RES-001;PH=REAL'}
             if channel == '3592424':
-                classified = {**sample,'entry_id':2,'created_at':'2026-12-03T16:15:00-05:00'}
-                return [sample,sample,classified]
+                return [sample,sample]
             return [sample,sample]
+
+        def last(channel,key):
+            return {'entry_id':2,'created_at':'2026-12-03T16:15:00-05:00',
+                    'field1':'6.8','status':'PH=REAL'} if channel=='3592424' else {
+                        'entry_id':1,'created_at':'2026-11-01T12:00:00-05:00','field1':'7.2'}
 
         with (
             tempfile.TemporaryDirectory() as folder,
             patch.dict(os.environ,{},clear=True),
             patch('preparar_sitio.catalog',return_value=keys),
             patch('preparar_sitio.download',download),
-            patch('preparar_sitio.verify_latest') as latest,
+            patch('preparar_sitio.fetch_latest',side_effect=last) as latest,
         ):
             output = Path(folder)
             manifest,total,secrets = build_live(output,args)
