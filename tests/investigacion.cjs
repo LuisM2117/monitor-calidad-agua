@@ -1,5 +1,5 @@
 const assert=require('node:assert/strict');
-const {analyze,coverage,descriptive,elapsed,interval,regression}=require('../web/investigacion.js');
+const {analyze,coverage,descriptive,elapsed,interval,windows,intersection,regression}=require('../web/investigacion.js');
 const H=3600000, P=30000, day=24*H;
 const start=Date.parse('2026-12-03T16:13:00-05:00');
 const record=(i,origin='SIM_AUTO')=>{
@@ -44,4 +44,22 @@ assert.equal(incomplete.matrix.vd.find(r=>r.id==='I6').result,null);
 const manualTemp=rows.slice(0,100).map(r=>({...r,Temperatura_origen:'SIM_MANUAL'}));
 assert.equal(analyze(manualTemp,start,start+H,P).relation.fits.original.n,0);
 assert.equal(regression([1,2,3],[8,7,6]).r,-1);
+const trial=[start,start+72*H], cutoff=start+H+15*60000;
+assert.deepEqual(windows('hour',trial,cutoff),[[start,start+H],[start+H,start+2*H]]);
+assert.deepEqual(windows('six',trial,cutoff),[[start,start+6*H]]);
+assert.deepEqual(intersection(windows('shift',trial,cutoff)[0],trial,cutoff),[start,cutoff]);
+assert.equal(intersection([start-2*H,start-H],trial,cutoff),null);
+const transition=rows.slice(0,150).map((r,i)=>i<120?{...r,retro:{
+  ORP_SIM_TERMO_RETRO:650+i/120,Turbidez_SIM_TERMO_RETRO:5.5-i/120
+}}:{...r,ORP_origen:'SIM_TERMO_ESP32',Turbidez_origen:'SIM_TERMO_ESP32'});
+const mixed=analyze(transition,start,cutoff,P,[],false,{},'compare',false);
+const orp=mixed.matrix.vd.filter(r=>r.id==='I2');
+assert.deepEqual(orp.map(r=>r.n),[120,120,30]);
+assert.equal(orp.find(r=>r.origin.includes('retrospectiva')).inside,100);
+assert.equal(mixed.matrix.vd.find(r=>r.id==='I5').label,'Amplitud térmica parcial');
+const partial=analyze(transition,start+H,cutoff,P,[],false,{},'thermal',false);
+assert.equal(partial.matrix.vd.find(r=>r.id==='I6').result!==null,true);
+assert.match(partial.matrix.vd.find(r=>r.id==='I6').state,/Periodo parcial/);
+assert.equal(partial.recorded.pct,100);
+assert.equal(descriptive(transition,start,cutoff,'global','thermal').filter(r=>r.parameter==='ORP').length,2);
 console.log('72 horas, ciclos, extremos, cobertura, 16 indicadores, métodos SIM y correlación verificados.');

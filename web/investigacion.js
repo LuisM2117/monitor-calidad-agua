@@ -10,7 +10,8 @@ const Investigacion = (() => {
   ];
   const originName = {REAL:'REAL · experimental',SIM:'SIM · histórica',SIM_MANUAL:'SIM · potenciómetros',
     SIM_AUTO:'SIM · automática',SIM_TERMO:'SIM · modelo térmico anterior',
-    SIM_TERMO_ESP32:'SIM · modelo térmico en ESP32',NO_IDENTIFICADO:'Procedencia sin identificar'};
+    SIM_TERMO_ESP32:'SIM_TERMO · ESP32',SIM_TERMO_RETRO:'SIM_TERMO · retrospectiva',
+    NO_IDENTIFICADO:'Procedencia sin identificar'};
   const pending = {
     1:['D1','Porcentaje de error del sensor','%','Diferencia respecto a un patrón trazable, relativa al patrón.','Referencia y lecturas emparejadas'],
     3:['D2','Rango de voltaje adaptado al ADC','mV','Mínimo y máximo bajo condiciones controladas.','Medición en la entrada del ADC'],
@@ -69,6 +70,25 @@ const Investigacion = (() => {
       blocks.at(-1).points.push([r.t,r[key]]);
     }
     return blocks;
+  }
+  const simulatedField = key => key==='ORP' || key==='Turbidez';
+  function includesOrigin(key,origin,mode) {
+    if (!simulatedField(key) || mode==='compare' || !mode || origin==='REAL') return true;
+    const thermal=origin==='SIM_TERMO_RETRO' || origin==='SIM_TERMO_ESP32';
+    return mode==='thermal'?thermal:!thermal;
+  }
+  function selectedSeries(rows,key,mode) {
+    const groups=new Map();
+    const add=(origin,t,v)=>{
+      if (!includesOrigin(key,origin,mode) || !Number.isFinite(v)) return;
+      if (!groups.has(origin)) groups.set(origin,[]);
+      groups.get(origin).push([t,v]);
+    };
+    for (const r of rows) {
+      if (valid(r,key)) add(r[key+'_origen'] || 'NO_IDENTIFICADO',r.t,r[key]);
+      if (simulatedField(key)) add('SIM_TERMO_RETRO',r.t,r.retro?.[key+'_SIM_TERMO_RETRO']);
+    }
+    return [...groups].map(([origin,points])=>({origin,points}));
   }
   function rate(points,start,end,step) {
     if (end-start<2*ENDPOINT) return {value:null,n1:0,n2:0,c1:0,c2:0,note:'Se requieren dos ventanas disjuntas de 5 min.'};
@@ -158,7 +178,7 @@ const Investigacion = (() => {
       fits:{original:thermalFit(pairs),horario:thermalFit(hourly),variaciones:thermalFit(changes),
         calentamiento:thermalFit(byPhase.calentamiento),enfriamiento:thermalFit(byPhase.enfriamiento)}};
   }
-  function analyze(rows,start,end,step,evidence=[],isCycle=false,nominal={}) {
+  function analyze(rows,start,end,step,evidence=[],isCycle=false,nominal={},mode,fullPeriod=true) {
     const window=rows.map(r=>({...r,t:Date.parse(r.fecha_peru)})).filter(r=>r.t>=start && r.t<end);
     const recorded=coverage(window.map(r=>r.t),start,end,step);
     const periods=[];
@@ -168,12 +188,13 @@ const Investigacion = (() => {
     const phases=phase(window.filter(r=>r.Temperatura_origen==='REAL' && Number.isFinite(r.Temperatura))
       .map(r=>[r.t,r.Temperatura]),step);
     for (const [idx,[key,unit,label,reference]] of variables.entries()) {
-      const blocks=series(window,key);
+      const blocks=mode ? selectedSeries(window,key,mode) : series(window,key);
       if (!blocks.length) blocks.push({origin:'',points:[]});
       for (const [segment,{origin,points}] of blocks.entries()) {
-        const segmentStart=segment ? points[0][0] : start;
-        const segmentEnd=blocks[segment+1]?.points[0][0] ?? end;
+        const segmentStart=!mode && segment ? points[0][0] : start;
+        const segmentEnd=(!mode && blocks[segment+1]?.points[0][0]) || end;
         const s=stats(points,segmentStart,segmentEnd,step);
+        const timeState=fullPeriod?'Periodo transcurrido':'Periodo parcial';
         const name=originName[origin] || 'Sin datos';
         const state=!s.n?'Sin observaciones':s.coverage.complete?'Completo':'Incompleto';
         const info={parameter:key,unit,origin:name,segment:segment+1,start:segmentStart,end:segmentEnd,
@@ -182,19 +203,26 @@ const Investigacion = (() => {
         const outside=points.filter(p=>!reference(p[1])).length;
         add('vd','I'+(idx+1),'D1',label,s.mean,unit,'Media de lecturas válidas',name,
           s.n ? state+' · '+outside+'/'+s.n+' fuera de referencia' : state);
+        Object.assign(matrix.vd.at(-1),{n:s.n,min:s.min?.[1],max:s.max?.[1],sd:s.sd,
+          inside:s.n?100*(s.n-outside)/s.n:null,outside:s.n?100*outside/s.n:null,cobertura:s.coverage.pct});
         add('vi','I2','D1','Desviación en el reservorio · '+key,s.sd,unit,
           'Desviación estándar muestral de las lecturas del reservorio en el intervalo. Incluye la variación del agua durante el ensayo.',name,state);
         if (key==='Temperatura') {
           const eligible=isCycle && end-start===DAY && blocks.length===1 && origin==='REAL' && s.coverage.complete;
-          add('vd','I5','D2','Fluctuación térmica diaria',eligible?s.amplitude:null,unit,
-            'T máxima − T mínima en ciclo completo, con datos reales',name,
-            eligible?'Completo':s.n?'Amplitud observada en el detalle; ciclo diario incompleto':'Sin observaciones');
+          const partial=mode && !eligible && origin==='REAL' && end-start<=DAY ? s.amplitude : null;
+          add('vd','I5','D2',partial!==null?'Amplitud térmica parcial':'Fluctuación térmica diaria',eligible?s.amplitude:partial,unit,
+            partial!==null?'T máxima − T mínima de las lecturas reales del tramo disponible':
+              'T máxima − T mínima en ciclo completo, con datos reales',name,
+            eligible?'Ciclo con cobertura completa':partial!==null?'Amplitud del tramo observado · '+timeState:
+              s.n?'Consultar los ciclos consecutivos':'Sin observaciones');
         } else {
           const index={ORP:6,pH:7,Turbidez:8}[key];
           add('vd','I'+index,'D2','Tasa de variación · '+key,s.rate.value,unit+'/h',
             'Diferencia de medias de 5 min / diferencia de tiempos medios',name,
-            s.rate.value!==null?state:(s.n?s.rate.note:state));
+            s.rate.value!==null?(mode?timeState+' · '+state:state):(s.n?s.rate.note:state));
         }
+        Object.assign(matrix.vd.at(-1),{cobertura:s.coverage.pct,n:s.n,
+          ...(key==='Temperatura'?{}:{cobertura_inicio:s.rate.c1,cobertura_fin:s.rate.c2})});
       }
     }
     for (const [k,[dimension,label,unit,method,missing]] of Object.entries(pending)) {
@@ -231,19 +259,23 @@ const Investigacion = (() => {
     const records=coverage(rows.map(r=>Date.parse(r.fecha_peru)),start,end,step);
     return {end,elapsedMs,plannedMs,pct,records};
   }
-  function descriptive(rows,start,end,bucket) {
+  function descriptive(rows,start,end,bucket,mode) {
     const groups=new Map();
     const width={horario:HOUR,diario:DAY}[bucket];
     for (const r of rows) {
       const t=Date.parse(r.fecha_peru);
       if (t<start || t>=end) continue;
       const period=width ? Math.floor((t-LIMA)/width)*width+LIMA : null;
-      for (const [parameter,unit] of variables) {
-        if (!valid(r,parameter)) continue;
-        const origin=originName[r[parameter+'_origen']] || 'Procedencia sin identificar';
+      const add=(parameter,unit,code,value)=>{
+        if (!Number.isFinite(value) || !includesOrigin(parameter,code,mode)) return;
+        const origin=originName[code] || 'Procedencia sin identificar';
         const id=JSON.stringify([period,parameter,origin]);
         if (!groups.has(id)) groups.set(id,{period,parameter,unit,origin,points:[]});
-        groups.get(id).points.push([t,r[parameter]]);
+        groups.get(id).points.push([t,value]);
+      };
+      for (const [parameter,unit] of variables) {
+        if (valid(r,parameter)) add(parameter,unit,r[parameter+'_origen'],r[parameter]);
+        if (mode && simulatedField(parameter)) add(parameter,unit,'SIM_TERMO_RETRO',r.retro?.[parameter+'_SIM_TERMO_RETRO']);
       }
     }
     return [...groups.values()].map(({points,...group})=>{
@@ -267,7 +299,22 @@ const Investigacion = (() => {
     const start=Math.floor((anchor-LIMA)/width)*width+LIMA;
     return [start,start+width];
   }
+  function windows(kind,[start,end],now) {
+    const limit=Math.min(end,now);
+    if (limit<=start) return [];
+    if (kind==='trial') return [[start,limit]];
+    const width={hour:HOUR,six:6*HOUR,shift:6*HOUR,cycle:DAY}[kind];
+    if (!width) return [];
+    const slots=[];
+    const first=kind==='shift'?Math.floor((start-LIMA)/width)*width+LIMA:start;
+    for (let a=first;a<limit;a+=width) slots.push([a,a+width]);
+    return slots;
+  }
+  function intersection([a,b],[start,end],now) {
+    const from=Math.max(a,start),to=Math.min(b,end,now);
+    return from<to?[from,to]:null;
+  }
   const within = (key,value) => variables.find(v=>v[0]===key)[3](value);
-  return {analyze,coverage,descriptive,elapsed,interval,rate,regression,within};
+  return {analyze,coverage,descriptive,elapsed,interval,windows,intersection,includesOrigin,rate,regression,within};
 })();
 if (typeof module !== 'undefined') module.exports=Investigacion;

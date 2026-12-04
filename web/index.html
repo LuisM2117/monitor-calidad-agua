@@ -40,37 +40,35 @@
     <section id="indicadores" hidden>
       <div class="research-tabs" role="tablist" aria-label="Indicadores de investigación">
         <button type="button" role="tab" id="research-tab-vd" aria-controls="research-panel-vd" aria-selected="true" data-research-tab="vd">Variable dependiente (VD)</button>
-        <button type="button" role="tab" id="research-tab-vi" aria-controls="research-panel-vi" aria-selected="false" tabindex="-1" data-research-tab="vi">Variable independiente (VI)</button>
         <button type="button" role="tab" id="research-tab-relation" aria-controls="research-panel-relation" aria-selected="false" tabindex="-1" data-research-tab="relation">Correlación pH–temperatura</button>
         <button type="button" role="tab" id="research-tab-stats" aria-controls="research-panel-stats" aria-selected="false" tabindex="-1" data-research-tab="stats">Estadísticos descriptivos</button>
       </div>
       <form class="panel controls" id="research-filter">
-        <label>Periodo<select id="research-kind"><option value="trial">Ensayo completo</option><option value="now">Desde el inicio hasta ahora</option><option value="hour">Hora calendario</option><option value="shift">Franja de seis horas</option><option value="cycle">Ciclo de 24 h desde el inicio</option><option value="day">Día calendario</option><option value="custom">Personalizado</option></select></label>
-        <label id="research-anchor-label" hidden>Instante de referencia (Perú)<input type="datetime-local" id="research-anchor" step="1"></label>
+        <label>Periodo<select id="research-kind"><option value="trial">Todo el ensayo transcurrido</option><option value="hour">Intervalos de 1 h desde el inicio</option><option value="six">Intervalos de 6 h desde el inicio</option><option value="shift">Franjas horarias de Perú</option><option value="cycle">Ciclos de 24 h desde el inicio</option><option value="custom">Intervalo personalizado</option></select></label>
+        <label id="research-slot-label" hidden>Intervalo (Perú)<select id="research-slot"></select></label>
+        <label id="research-anchor-label" hidden>Inicio (Perú)<input type="datetime-local" id="research-anchor" step="1"></label>
         <label id="research-end-label" hidden>Fin exclusivo (Perú)<input type="datetime-local" id="research-end" step="1"></label>
         <button class="primary">Evaluar intervalo</button>
         <button type="button" id="research-csv">Exportar indicadores CSV</button>
         <button type="button" id="research-data">Exportar mediciones del intervalo</button>
+        <button type="button" id="research-charts">Ver en gráficas</button>
       </form>
       <div id="research-progress" class="facts" hidden></div>
       <small id="research-progress-note" hidden>La cobertura estima el tiempo con registros disponibles desde el inicio hasta el corte. Incluye huecos y posibles demoras de publicación.</small>
       <p id="research-period" role="status"></p>
       <section class="panel" role="tabpanel" id="research-panel-vd" aria-labelledby="research-tab-vd">
         <div class="panel-head"><h2>Calidad del agua</h2><label>Dimensión<select id="research-dimension-vd"><option value="D1">D1 · Parámetros fisicoquímicos</option><option value="D2">D2 · Variación durante el almacenamiento</option></select></label></div>
+        <p><label>Procedencia de ORP y turbidez <select id="research-origin"><option value="thermal">SIM_TERMO</option><option value="historic">SIM histórica</option><option value="compare">Comparación entre ambas</option></select></label></p>
         <details class="research-method" id="research-reference"><summary>Referencias de evaluación</summary>
-          <p>pH 6,5–8,5 y turbidez ≤5 UNT son límites del Anexo II para agua de consumo humano. ORP 650 mV y temperatura 25 °C son referencias operacionales. La simulación valida el sistema y la potabilidad requiere una evaluación sanitaria.</p>
-          <p><a href="https://www.gob.pe/institucion/minsa/normas-legales/244805-031-2010-sa" rel="noreferrer">Reglamento peruano D. S. 031-2010-SA</a></p>
+          <p>pH 6,5–8,5 y turbidez ≤5 UNT son límites del Anexo II para agua de consumo humano. ORP ≥650 mV es una referencia operacional y 25 °C es el umbral de vigilancia térmica. Las simulaciones se presentan por separado y la potabilidad requiere una evaluación sanitaria.</p>
+          <p><a href="https://www.digesa.minsa.gob.pe/NormasLegales/Normas/26.09.2010-%20D.S.%20N%20031-2010-SA.pdf#page=28" rel="noreferrer">Reglamento peruano D. S. 031-2010-SA, Anexo II</a></p>
         </details>
         <div class="research-grid" id="research-vd"></div>
         <div id="research-d2-section" hidden>
           <details class="research-method"><summary>Variación y cobertura por parámetro</summary><p>La amplitud mide la diferencia entre máximo y mínimo. El cambio neto compara el último valor con el primero. Las tasas por extremos usan ventanas de cinco minutos.</p><div class="research-grid" id="research-d2"></div></details>
-          <details class="research-method"><summary>Ciclos térmicos desde el inicio</summary><div class="research-grid" id="research-cycles"></div></details>
+          <details class="research-method" open><summary>Resultados por intervalos consecutivos</summary><p>Las tasas requieren al menos dos marcas y 50 % de cobertura en cada extremo de cinco minutos. Una tasa de un tramo parcial se refiere al tiempo efectivamente analizado.</p><button type="button" id="research-interval-csv">Exportar intervalos CSV</button><div class="scroll" id="research-intervals"></div></details>
           <details class="research-method"><summary>Calentamiento y enfriamiento observados</summary><div class="research-grid" id="research-thermal"></div></details>
         </div>
-      </section>
-      <section class="panel" role="tabpanel" id="research-panel-vi" aria-labelledby="research-tab-vi" hidden>
-        <div class="panel-head"><h2>Sistema de monitoreo</h2><label>Dimensión<select id="research-dimension-vi"><option value="D1">D1 · Sensores y filtros</option><option value="D2">D2 · Adaptador de señal</option><option value="D3">D3 · Conversión A/D</option><option value="D4">D4 · Sistema embebido con HMI</option></select></label></div>
-        <div class="research-grid" id="research-vi"></div>
       </section>
       <section class="panel" role="tabpanel" id="research-panel-relation" aria-labelledby="research-tab-relation" hidden>
         <div class="panel-head"><h2>Correlación pH–temperatura</h2><label>Serie<select id="research-fit"></select></label></div>
@@ -84,7 +82,12 @@
       </section>
     </section>
     <section id="historial" hidden><div class="panel"><div class="panel-head"><h2>Mensajes recibidos</h2><button id="history-csv">Descargar CSV del grupo</button></div><div class="scroll" id="records"></div><div class="pager"><button id="prev">Anterior</button><span id="page"></span><button id="next">Siguiente</button></div></div></section>
-    <section id="estado" hidden><div class="panel"><h2>Continuidad de transmisión</h2><div id="system" class="facts"></div><p>La pérdida se estima entre mensajes del mismo grupo cuando su separación supera 1,5 veces el intervalo nominal. El canal registra transmisiones y permite observar huecos en la serie.</p></div><div class="panel"><h2>Archivos del análisis completo</h2><div id="files" class="downloads"></div></div></section>
+    <section id="estado" hidden><div class="panel"><h2>Continuidad de transmisión</h2><div id="system" class="facts"></div><p>La pérdida se estima entre mensajes del mismo grupo cuando su separación supera 1,5 veces el intervalo nominal. El canal registra transmisiones y permite observar huecos en la serie.</p></div>
+      <details class="panel research-method"><summary>Validación instrumental (VI)</summary>
+        <div class="panel-head"><label>Dimensión<select id="research-dimension-vi"><option value="D1">D1 · Sensores y filtros</option><option value="D2">D2 · Adaptador de señal</option><option value="D3">D3 · Conversión A/D</option><option value="D4">D4 · Sistema embebido con HMI</option></select></label><button type="button" id="instrument-csv">Exportar VI CSV</button></div>
+        <p id="instrument-period"></p><div class="research-grid" id="research-vi"></div>
+      </details>
+      <div class="panel"><h2>Archivos del análisis completo</h2><div id="files" class="downloads"></div></div></section>
     <dialog id="detail"><div class="panel-head"><h2 id="detail-title"></h2><button id="close">Cerrar</button></div><p id="detail-gap-note" hidden></p><div class="plot large" id="detail-plot"></div><button id="detail-csv">CSV del intervalo visible</button></dialog>
   </main>
   <footer><div class="wrap"><span>Universidad Nacional de Ingeniería · Perú</span><span id="updated"></span></div></footer>

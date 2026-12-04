@@ -17,6 +17,13 @@ const originLabel = origin => ({SIM_AUTO:'SIM automática',SIM_MANUAL:'SIM manua
   SIM_TERMO_ESP32:'SIM_TERMO · ESP32'}[origin] || origin);
 let data, rows = [], groups = [], page = 0, active = 'resumen', range, detailField;
 let retroById = new Map();
+let chartBounds, chartOrigin;
+const references={
+  pH:[[6.5,'Límite normativo inferior'],[8.5,'Límite normativo superior']],
+  ORP:[[650,'Referencia operacional']],
+  Turbidez:[[5,'Límite normativo']],
+  Temperatura:[[25,'Umbral de vigilancia térmica']],
+};
 let evidence = [];
 let bounds, pendingData, checking=false, version;
 let currentChannel = {path:'datos',available:true};
@@ -69,25 +76,31 @@ function downloadCSV(list, columns, filename) {
   setTimeout(()=>URL.revokeObjectURL(link.href),1000);
 }
 function exportChart(id, field) {
-  const {list,retroKey}=plots.get(id);
+  const {list,retroKey,mode}=plots.get(id);
   const bounds=$(id).layout.xaxis.range;
   const visible=list.filter(r=>{
     const x=Date.parse(wall(r.fecha_peru)+'Z');
     const asUTC=v=>typeof v==='number'?v:Date.parse(v.replace(' ','T')+'Z');
     return !bounds || (x>=asUTC(bounds[0]) && x<=asUTC(bounds[1]));
   });
-  const columns=['channel_id','entry_id','fecha_peru','ensayo','reservorio',field.name,field.name+'_origen'];
-  if (retroKey && visible.some(r=>retroById.has(r.entry_id))) {
-    columns.push(retroKey,'intervalo_omitido_s','pH_en_revision');
-    downloadCSV(visible.map(r=>({...r,...retroById.get(r.entry_id)})),columns,field.name+'.csv');
-  } else downloadCSV(visible,columns,field.name+'.csv');
+  const key=field.name+'_origen';
+  const columns=['channel_id','entry_id','fecha_peru','ensayo','reservorio',field.name,key,'referencias'];
+  const exported=visible.flatMap(r=>{
+    const common={...r,referencias:references[field.name].map(([y,label])=>label+' '+y+' '+field.unit).join(' / ')};
+    const original=valid(r,field) && Investigacion.includesOrigin(field.name,r[key],mode)?[common]:[];
+    const retro=r.retro;
+    if (retroKey && Number.isFinite(retro?.[retroKey]) && Investigacion.includesOrigin(field.name,'SIM_TERMO_RETRO',mode))
+      original.push({...common,[field.name]:retro[retroKey],[key]:'SIM_TERMO_RETRO'});
+    return original;
+  });
+  downloadCSV(exported,columns,field.name+'.csv');
 }
-function draw(id, field, list, bounds, connected=false, view) {
+function draw(id, field, list, bounds, connected=false, view,mode) {
   const key=field.name+'_origen';
   const readings=new Map(), gapX=[], gapY=[];
   let previous, missing=false;
   for (const r of list) {
-    if(!valid(r,field)) { missing=true; continue; }
+    if(!valid(r,field) || !Investigacion.includesOrigin(field.name,r[key],mode)) { missing=true; continue; }
     const stamp=Date.parse(r.fecha_peru), date=wall(r.fecha_peru), origin=r[key], value=r[field.name];
     if(!readings.has(origin)) readings.set(origin,{x:[],y:[]});
     const {x,y}=readings.get(origin);
@@ -110,12 +123,11 @@ function draw(id, field, list, bounds, connected=false, view) {
     hovertemplate:'%{x|%d/%m/%Y %H:%M:%S} · Perú<br>%{y} '+field.unit+'<extra>'+origin+'</extra>'}));
   if(gapX.length) traces.push({x:gapX,y:gapY,type:'scatter',mode:'lines',connectgaps:false,
     name:'Sin datos',hoverinfo:'skip',line:{color:'#6b7280',width:1,dash:'dash'}});
-  const reference={ORP:650,Turbidez:5}[field.name];
-  const retroKey=reference ? field.name+'_SIM_TERMO_RETRO' : null;
-  if (retroKey && retroById.size) {
+  const retroKey=['ORP','Turbidez'].includes(field.name)?field.name+'_SIM_TERMO_RETRO':null;
+  if (retroKey && Investigacion.includesOrigin(field.name,'SIM_TERMO_RETRO',mode)) {
     const x=[], y=[];
     for (const r of list) {
-      const p=retroById.get(r.entry_id);
+      const p=r.retro;
       if (!p) continue;
       if (p.intervalo_omitido_s) { x.push(null); y.push(null); }
       x.push(wall(p.fecha_peru)); y.push(p[retroKey]);
@@ -130,9 +142,10 @@ function draw(id, field, list, bounds, connected=false, view) {
       range:view?.xaxis.range??bounds,autorange:view?.xaxis.autorange,gridcolor:'#e2ecec',nticks:5},
     yaxis:{title:{text:field.unit},range:view?.yaxis.range,autorange:view?.yaxis.autorange,gridcolor:'#dce9e9',zeroline:false},
     annotations:traces.length?[]:[{text:'Sin lecturas válidas en el intervalo',xref:'paper',yref:'paper',x:.5,y:.5,showarrow:false}]};
-  if (reference && (readings.has('SIM_TERMO_ESP32') || traces.some(t=>t.name==='SIM_TERMO · retrospectiva')))
-    layout.shapes=[{type:'line',xref:'paper',x0:0,x1:1,y0:reference,y1:reference,line:{color:'#7a6678',width:1,dash:'dot'}}];
-  plots.set(id,{list,retroKey});
+  layout.shapes=references[field.name].map(([y,label])=>({type:'line',xref:'paper',x0:0,x1:1,y0:y,y1:y,
+    line:{color:label.includes('normativo')?'#a24348':'#496480',width:1,dash:label.includes('normativo')?'dash':'dot'},
+    label:{text:label+' · '+y+' '+field.unit,textposition:'end',font:{size:11}}}));
+  plots.set(id,{list,retroKey,mode});
   return Plotly.react($(id),traces,layout,{responsive:true,scrollZoom:true,displaylogo:false,
     modeBarButtonsToRemove:['select2d','lasso2d'],toImageButtonOptions:{filename:field.name,format:'png'}})
     .then(graph=>{ if(graph.getClientRects().length) return Plotly.Plots.resize(graph); });
@@ -151,7 +164,7 @@ function renderCharts(preserveView=false) {
   $('range-status').textContent=list.length+' mensajes en el intervalo · Zoom con arrastre o rueda. Para desplazar, selecciona la mano de la gráfica.';
   fields.forEach((field,i)=>{
     const id='plot-'+i;
-    draw(id,field,list,bounds,connected,preserveView?$(id).layout:undefined);
+    draw(id,field,list,bounds,connected,preserveView?$(id).layout:undefined,chartOrigin);
   });
 }
 function renderOverview() {
@@ -205,23 +218,46 @@ function showResearchCards(id,cards,message='Sin datos para este intervalo.'){
   }
 }
 
-function thermalCycles(state) {
-  if (state.cycles) return state.cycles;
-  const {trialBounds,start,end,step,result,kind}=state;
-  const cycles=state.cycles=[];
-  if (trialBounds) {
-    const day=86400000;
-    const first=Math.max(0,Math.ceil((start-trialBounds[0])/day));
-    const last=Math.min(end,trialBounds[1]);
-    for (let a=trialBounds[0]+first*day;a+day<=last;a+=day) {
-      const cycle=kind==='cycle'&&a===start?result:Investigacion.analyze(rows,a,a+day,step,[],true);
-      const thermal=cycle.periods.find(p=>p.parameter==='Temperatura'&&p.origin.startsWith('REAL'));
-      const value=cycle.matrix.vd.find(r=>r.id==='I5'&&r.result!==null)?.result ?? null;
-      cycles.push({start:a,end:a+day,value,min:thermal?.min?.[0],max:thermal?.max?.[0],
-        coverage:thermal?.coverage.pct??0,state:value===null?'Incompleto':'Completo'});
-    }
-  }
-  return cycles;
+function consolidated(state) {
+  if (state.consolidated) return state.consolidated;
+  const {trialBounds,now,step,kind,group,mode}=state;
+  const families=['hour','six','cycle','shift'].includes(kind)?[kind]:['hour','six','cycle'];
+  const labels={hour:'1 h',six:'6 h',cycle:'24 h',shift:'Franja'};
+  state.consolidated=families.flatMap(family=>Investigacion.windows(family,trialBounds,now).flatMap(slot=>{
+    const [start,end]=Investigacion.intersection(slot,trialBounds,now);
+    const full=slot[0]===start && slot[1]===end;
+    const result=Investigacion.analyze(rows,start,end,step,[],family==='cycle',{},mode,full);
+    return result.matrix.vd.filter(r=>r.dimension==='D2' && (r.id!=='I5' || family==='cycle')).map(r=>({
+      canal:data.canal,ensayo:group.ensayo,reservorio:group.reservorio,intervalo:labels[family],
+      inicio_programado:researchStamp(slot[0]),fin_programado:researchStamp(slot[1]),
+      inicio:researchStamp(start),fin:researchStamp(end),periodo:full?'Transcurrido':'Parcial',
+      indicador:r.id,procedencia:r.origin,resultado:r.result,unidad:r.unit,registros:r.n,cobertura:r.cobertura,
+      cobertura_inicio:r.cobertura_inicio,cobertura_fin:r.cobertura_fin,estado:r.state,
+    }));
+  }));
+  return state.consolidated;
+}
+
+function getTrial(group) {
+  return data.ensayos_configurados?.find(t=>t.trial===group.ensayo && t.reservoir===group.reservorio);
+}
+
+function renderInstrument() {
+  const group=groups[Number($('group').value)];
+  const [start,end]=researchState?[researchState.start,researchState.end]:chartBounds;
+  const step=data.intervalo_nominal_s*1000;
+  const source=evidence.filter(e=>(!e.channel || e.channel===data.canal) && (!e.trial || e.trial===group.ensayo));
+  const {matrix}=Investigacion.analyze(rows,start,end,step,source,false,data.indicadores_investigacion?.nominales_s);
+  $('instrument-period').textContent=researchStamp(start)+' a '+researchStamp(end)+' · Perú (fin exclusivo)';
+  const dimension=$('research-dimension-vi').value;
+  showResearchCards('research-vi',matrix.vi.filter(r=>r.dimension===dimension).map(r=>researchCard(
+    r.id+' · '+r.label,r.result==null?'—':researchFmt(r.result,r.unit==='Hz'?5:2)+' '+r.unit,
+    [['Procedencia',r.origin],['Estado',r.state]],[['Método',r.method]])));
+  $('instrument-csv').onclick=()=>downloadCSV(matrix.vi.map(r=>({
+    canal:data.canal,ensayo:group.ensayo,reservorio:group.reservorio,
+    inicio:researchStamp(start),fin:researchStamp(end),...r,
+  })),['canal','ensayo','reservorio','inicio','fin','id','dimension','label','result','unit','origin','state','method'],
+  'validacion-instrumental-'+group.ensayo+'.csv');
 }
 
 function renderResearchPanel() {
@@ -230,9 +266,9 @@ function renderResearchPanel() {
     showResearchCards(id,[]);
     return;
   }
-  const {result,step,start,end}=researchState;
+  const {result,step,start,end,mode}=researchState;
   if (researchTab==='stats') {
-    const descriptions=Investigacion.descriptive(rows,start,end,$('bucket').value);
+    const descriptions=Investigacion.descriptive(rows,start,end,$('bucket').value,mode);
     showResearchCards('stats',descriptions.map(s=>researchCard(s.parameter,researchFmt(s.mean)+' '+s.unit,
       [['Procedencia',s.origin],['Lecturas',s.n],['Desviación estándar',researchFmt(s.sd)],
        ...(s.period===null?[]:[['Periodo (Perú)',researchStamp(s.period)]])],
@@ -254,11 +290,14 @@ function renderResearchPanel() {
     return;
   }
   const dimension=$('research-dimension-'+researchTab).value;
-  const items=result.matrix[researchTab].filter(r=>r.dimension===dimension);
+  const items=result.matrix.vd.filter(r=>r.dimension===dimension);
   showResearchCards('research-'+researchTab,items.map(r=>researchCard(r.id+' · '+r.label,
     r.result==null?'—':researchFmt(r.result,r.unit==='Hz'?5:r.unit.endsWith('/h')?3:2)+' '+r.unit,
-    [['Procedencia',r.origin],['Estado',r.state]],[['Método',r.method]])));
-  if (researchTab!=='vd') return;
+    [['Procedencia',r.origin],['Estado',r.state],
+     ...(dimension==='D1'?[['Válidos',r.n],['Mínimo',researchFmt(r.min)],['Máximo',researchFmt(r.max)],
+       ['Desviación estándar',researchFmt(r.sd)],['Dentro de referencia',researchPct(r.inside)],
+       ['Fuera de referencia',researchPct(r.outside)]]:[['Cobertura',researchPct(r.cobertura)]])],
+    [['Método',r.method]])));
   $('research-reference').hidden=dimension!=='D1';
   $('research-d2-section').hidden=dimension!=='D2';
   if (dimension!=='D2') return;
@@ -271,11 +310,12 @@ function renderResearchPanel() {
      ['Tasa 5 min /h',researchFmt(s.rate.value,3)],['Pendiente /h',researchFmt(s.slope,3)],
      ['n inicio / fin',s.rate.n1+' / '+s.rate.n2],['Cobertura de extremos',researchPct(s.rate.c1)+' / '+researchPct(s.rate.c2)],
      ['Tiempos medios (Perú)',researchStamp(s.rate.t1)+' / '+researchStamp(s.rate.t2)]])));
-  showResearchCards('research-cycles',thermalCycles(researchState).map(c=>researchCard(
-    'Ciclo del '+researchStamp(c.start),c.value==null?'—':researchFmt(c.value)+' °C',
-    [['Fin exclusivo (Perú)',researchStamp(c.end)],['Cobertura',researchPct(c.coverage)],['Estado',c.state]],
-    [['Hora mínima (Perú)',researchStamp(c.min)],['Hora máxima (Perú)',researchStamp(c.max)]])),
-    'Sin ciclos de 24 h contenidos en el intervalo del ensayo.');
+  const intervals=consolidated(researchState);
+  table('research-intervals',['Periodo efectivo (Perú)','Indicador','Procedencia','Resultado','Cobertura','Estado'],
+    intervals.map(r=>[r.intervalo+' · '+r.inicio+' – '+r.fin,r.indicador,r.procedencia,
+      r.resultado==null?'—':researchFmt(r.resultado,3)+' '+r.unidad,researchPct(r.cobertura),r.periodo+' · '+r.estado]));
+  $('research-interval-csv').onclick=()=>downloadCSV(intervals,Object.keys(intervals[0] || {}),
+    'intervalos-D2-'+researchState.group.ensayo+'.csv');
   showResearchCards('research-thermal',result.phases.map(p=>researchCard(p.trend,researchFmt(p.rate,3)+' °C/h',
     [['Inicio (Perú)',researchStamp(p.start)],['Fin',researchStamp(p.end)]],
     [['T inicial',researchFmt(p.first)+' °C'],['T final',researchFmt(p.last)+' °C']])),'Sin tramos térmicos identificados.');
@@ -286,20 +326,17 @@ function exportResearch(state) {
   const stamp=researchStamp;
   const pair={canal:data.canal,ensayo:group.ensayo,reservorio:group.reservorio,inicio:stamp(start),fin:stamp(end)};
   const exportRows=[
-    ...Object.entries(result.matrix).flatMap(([variable,items])=>items.map(r=>({...pair,variable,...r}))),
+    ...result.matrix.vd.map(r=>({...pair,variable:'VD',...r})),
     ...result.periods.map(s=>({...pair,variable:'D2',label:s.parameter,origin:s.origin,unit:s.unit,
       n:s.n,cobertura:s.coverage.pct,estado:s.coverage.complete?'completo':'incompleto',inicio:stamp(s.start),fin:stamp(s.end),
       promedio:s.mean,minimo:s.min?.[1],maximo:s.max?.[1],hora_minimo:stamp(s.min?.[0]),hora_maximo:stamp(s.max?.[0]),
       desviacion:s.sd,amplitud:s.amplitude,cambio_neto:s.net,tasa_5min:s.rate.value,pendiente:s.slope,
       n_inicio:s.rate.n1,n_fin:s.rate.n2,cobertura_inicio:s.rate.c1,cobertura_fin:s.rate.c2})),
-    ...thermalCycles(state).map(c=>({...pair,variable:'D2',id:'I5',label:'Ciclo térmico',unit:'°C',
-      inicio:stamp(c.start),fin:stamp(c.end),amplitud:c.value,hora_minimo:stamp(c.min),hora_maximo:stamp(c.max),
-      cobertura:c.coverage,estado:c.state})),
     ...result.phases.map(p=>({...pair,variable:'D2',id:'I5',label:p.trend,unit:'°C/h',origin:'REAL',
       inicio:stamp(p.start),fin:stamp(p.end),temperatura_inicial:p.first,temperatura_final:p.last,result:p.rate})),
     ...Object.entries(result.relation.fits).map(([name,f])=>({...pair,variable:'Complementario',label:fitNames[name],
       n:f.n,pearson:f.r,pendiente:f.slope,r2:f.r2,state:f.note})),
-    ...Investigacion.descriptive(rows,start,end,$('bucket').value).map(s=>({...pair,variable:'Descriptivos',
+    ...Investigacion.descriptive(rows,start,end,$('bucket').value,state.mode).map(s=>({...pair,variable:'Descriptivos',
       label:s.parameter,origin:s.origin,unit:s.unit,agrupacion:$('bucket').value,inicio_periodo:stamp(s.period),
       n:s.n,promedio:s.mean,minimo:s.min[1],maximo:s.max[1],hora_minimo:stamp(s.min[0]),hora_maximo:stamp(s.max[0]),desviacion:s.sd})),
   ];
@@ -307,50 +344,68 @@ function exportResearch(state) {
 }
 
 function renderResearch() {
-  const group=groups[Number($('group').value)];
-  const trial=data.ensayos_configurados?.find(t=>t.trial===group.ensayo && t.reservoir===group.reservorio);
-  const trialBounds=trial ? [Date.parse(trial.start),Date.parse(trial.end)] : null;
-  const kindSelect=$('research-kind');
-  kindSelect.querySelector('[value="now"]').disabled=!trialBounds;
-  if (!trialBounds && kindSelect.value==='now') kindSelect.value='trial';
-  const kind=kindSelect.value;
-  $('research-anchor-label').hidden=kind==='trial'||kind==='now';
-  $('research-end-label').hidden=kind!=='custom';
-  const now=Date.now();
-  const anchor=time($('research-anchor').value);
-  const custom=[anchor,time($('research-end').value)];
-  const selected=Investigacion.interval(kind,anchor,trialBounds || (kind==='trial'?bounds:null),custom,now);
-  const period=$('research-period');
-  const step=data.intervalo_nominal_s*1000;
-  const progress=Investigacion.elapsed(rows,trialBounds,Date.parse(trial?.plannedEnd || (trial?.kind==='history'?trial.end:'')),now,step);
-  $('research-progress').hidden=$('research-progress-note').hidden=!progress;
-  if (progress) facts('research-progress',[
+  const group=groups[Number($('group').value)], trial=getTrial(group);
+  const trialBounds=trial?[Date.parse(trial.start),Date.parse(trial.end)]:chartBounds;
+  const now=Date.now(), step=data.intervalo_nominal_s*1000;
+  const kind=$('research-kind').value, mode=$('research-origin').value;
+  const custom=kind==='custom';
+  const choices=Investigacion.windows(kind,trialBounds,now);
+  const slot=$('research-slot'), previous=slot.value;
+  const pick=kind!=='trial' && !custom;
+  $('research-slot-label').hidden=!pick;
+  $('research-anchor-label').hidden=$('research-end-label').hidden=!custom;
+  slot.replaceChildren(...(pick?choices.map(([a,b])=>{
+    const shift=kind==='shift'?['Madrugada','Mañana','Tarde','Noche'][Math.floor(Number(lima(a).slice(11,13))/6)]+' · ':'';
+    return new Option(shift+researchStamp(a)+' a '+researchStamp(b),a);
+  }):[]));
+  if (pick && choices.some(([a])=>String(a)===previous)) slot.value=previous;
+  const planned=custom?[time($('research-anchor').value),time($('research-end').value)]:
+    pick?choices[slot.selectedIndex]:choices[0];
+  const effective=planned && Investigacion.intersection(planned,trialBounds,now);
+  const progress=Investigacion.elapsed(rows,trialBounds,Date.parse(trial?.plannedEnd || ''),now,step);
+  $('research-progress').hidden=$('research-progress-note').hidden=!trial;
+  if (trial) facts('research-progress',[
     ['Avance del ensayo',researchHours(progress.elapsedMs)+(progress.plannedMs==null?'':' / '+researchHours(progress.plannedMs)+' · '+researchPct(progress.pct))],
-    ['Cobertura efectiva del tiempo transcurrido',progress.elapsedMs?researchPct(progress.records.pct):'—'],
+    ['Cobertura del ensayo transcurrido',progress.elapsedMs?researchPct(progress.records.pct):'—'],
   ]);
-  if (!selected || !Number.isFinite(selected[0]) || !(selected[0]<selected[1])) {
+  $('research-csv').disabled=$('research-data').disabled=$('research-charts').disabled=!effective;
+  if (!effective) {
     researchState=undefined;
-    period.textContent='Selecciona un intervalo válido. Los ciclos requieren un inicio de ensayo registrado.';
-    $('research-csv').disabled=$('research-data').disabled=true;
+    $('research-period').textContent='El intervalo no coincide con el periodo transcurrido del ensayo.';
     $('research-d2-section').hidden=true;
     for (const id of ['research-aligned','research-scatter']) if ($(id).data) Plotly.purge($(id));
     renderResearchPanel();
     return;
   }
-  $('research-csv').disabled=$('research-data').disabled=false;
-  const [start,end]=selected;
-  const sourceEvidence=evidence.filter(e=>(!e.channel || e.channel===data.canal) &&
-    (!e.trial || e.trial===group.ensayo));
-  const result=Investigacion.analyze(rows,start,end,step,sourceEvidence,kind==='cycle',data.indicadores_investigacion?.nominales_s);
-  const shift=['Madrugada','Mañana','Tarde','Noche'][Math.floor(Number(lima(start).slice(11,13))/6)];
-  period.textContent=(kind==='shift'?shift+' · ':'')+researchStamp(start)+' a '+researchStamp(end)+' (fin exclusivo, Perú) · '+
-    result.recorded.count+' marcas · '+researchPct(result.recorded.pct)+' de cobertura del intervalo · '+
-    (result.recorded.complete?'completo':'incompleto')+
-    (kind==='now'&&now<trialBounds[1]?' · provisional':'')+(kind==='trial'&&!trial?' · periodo publicado':'');
-  researchState={result,group,trialBounds,start,end,step,kind};
+  const [start,end]=effective;
+  const full=planned[0]===start && planned[1]===end && (kind!=='trial' || now>=trialBounds[1]);
+  const sourceEvidence=evidence.filter(e=>(!e.channel || e.channel===data.canal) && (!e.trial || e.trial===group.ensayo));
+  const result=Investigacion.analyze(rows,start,end,step,sourceEvidence,kind==='cycle',
+    data.indicadores_investigacion?.nominales_s,mode,full);
+  const describe=([a,b])=>researchStamp(a)+' a '+researchStamp(b);
+  $('research-period').textContent='Seleccionado: '+describe(planned)+' · Efectivo: '+describe(effective)+
+    ' (fin exclusivo, Perú) · '+(full?'Periodo transcurrido':'Periodo parcial')+
+    ' · '+result.recorded.count+' marcas · '+researchPct(result.recorded.pct)+' de cobertura efectiva';
+  researchState={result,group,trialBounds,start,end,step,kind,mode,now};
   $('research-csv').onclick=()=>exportResearch(researchState);
-  $('research-data').onclick=()=>downloadCSV(rows.filter(r=>Date.parse(r.fecha_peru)>=start && Date.parse(r.fecha_peru)<end),
-    ['channel_id','entry_id','fecha_peru','ensayo','reservorio',...fields.flatMap(f=>[f.name,f.name+'_origen'])],'mediciones-intervalo.csv');
+  $('research-data').onclick=()=>downloadCSV(rows.filter(r=>Date.parse(r.fecha_peru)>=start && Date.parse(r.fecha_peru)<end)
+    .map(r=>{
+      const copy={...r};
+      for (const field of ['ORP','Turbidez']) {
+        const key=field+'_origen';
+        if (!Investigacion.includesOrigin(field,r[key],mode) || !Number.isFinite(r[field])) {
+          copy[field]=null; copy[key]=null;
+        }
+        if (mode!=='historic') copy[field+'_SIM_TERMO_RETRO']=r.retro?.[field+'_SIM_TERMO_RETRO'];
+      }
+      return copy;
+    }),['channel_id','entry_id','fecha_peru','ensayo','reservorio',...fields.flatMap(f=>[f.name,f.name+'_origen']),
+      ...(mode==='historic'?[]:['ORP_SIM_TERMO_RETRO','Turbidez_SIM_TERMO_RETRO'])],'mediciones-intervalo.csv');
+  $('research-charts').onclick=()=>{
+    chartOrigin=mode;
+    updateRange(start,end);
+    openTab('graficas');
+  };
   renderResearchPanel();
 }
 
@@ -401,6 +456,7 @@ function renderHistory() {
 }
 function renderSystem() {
   const q=data.calidad.find(match);
+  renderInstrument();
   facts('system',[['Intervalo nominal',data.intervalo_nominal_s+' s'],['Mensajes recibidos',fmt(q.mensajes)],['Pérdidas estimadas',fmt(q.perdidos_estimados)],['Cobertura estimada',fmt(q.cobertura_tramo_observado_pct_aprox)+' %'],['Mayor separación',fmt(q.mayor_separacion_s)+' s'],['Último mensaje · Perú',dateLabel(q.ultimo_registro)],['Último análisis exitoso · Perú',dateLabel(data.generado_peru)]]);
 }
 function openTab(name) {
@@ -435,14 +491,21 @@ function applyData(payload) {
 }
 function init() {
   $('group').onchange=()=>{
-    rows=data.mediciones.filter(match);
-    $('research-anchor').value=lima(Date.parse(rows.at(-1).fecha_peru));
-    $('research-end').value=lima(bounds[1]);
+    rows=data.mediciones.filter(match).map(r=>({...r,retro:retroById.get(r.entry_id)}));
+    const trial=getTrial(rows[0]);
+    chartBounds=[trial?Date.parse(trial.start):Date.parse(rows[0].fecha_peru),Date.parse(rows.at(-1).fecha_peru)+1000];
+    chartOrigin=undefined;
+    researchState=undefined;
+    $('research-origin').value=rows[0].ensayo==='E02'?'thermal':'compare';
+    $('research-kind').value='trial';
+    $('research-anchor').value=lima(chartBounds[0]);
+    $('research-end').value=lima(chartBounds[1]);
+    updateRange(...chartBounds);
     page=0;openTab(active);
   };
   document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>openTab(b.dataset.tab));
   $('see-all').onclick=()=>openTab('graficas');
-  for (const id of ['bucket','research-dimension-vd','research-dimension-vi','research-fit'])
+  for (const id of ['bucket','research-dimension-vd','research-fit'])
     $(id).onchange=()=>{ if(data) renderResearchPanel(); };
   for (const [key,label] of Object.entries(fitNames)) $('research-fit').add(new Option(label,key));
   const researchTabs=[...document.querySelectorAll('[data-research-tab]')];
@@ -456,7 +519,8 @@ function init() {
     };
   });
   $('research-filter').onsubmit=event=>{event.preventDefault(); if(data) renderResearch();};
-  $('research-kind').onchange=()=>{ if(data) renderResearch(); };
+  for (const id of ['research-kind','research-slot','research-origin']) $(id).onchange=()=>{if(data) renderResearch();};
+  $('research-dimension-vi').onchange=()=>{if(data) renderInstrument();};
   $('continuity').onchange=()=>{if(data) renderCharts(true);};
   $('prev').onclick=()=>{page--;renderHistory();}; $('next').onclick=()=>{page++;renderHistory();};
   $('history-csv').onclick=()=>downloadCSV(rows,['channel_id','entry_id','fecha_peru','ensayo','reservorio',...fields.flatMap(f=>[f.name,f.name+'_origen'])],'historial.csv');
@@ -468,19 +532,19 @@ function init() {
       const connected=connectIntervals();
       $('detail-gap-note').hidden=!connected;
       detailField=field; $('detail-title').textContent=field.name+' · '+field.unit; $('detail').showModal();
-      draw('detail-plot',field,selected(),$(graph.id).layout.xaxis.range,connected);
+      draw('detail-plot',field,selected(),$(graph.id).layout.xaxis.range,connected,undefined,chartOrigin);
     }));
     box.append(head,graph,button('CSV del intervalo visible',()=>exportChart(graph.id,field))); $('charts').append(box);
   });
   $('close').onclick=()=>$('detail').close();
   $('detail-csv').onclick=()=>exportChart('detail-plot',detailField);
   for(const [label,hours] of [['30 min',.5],['1 h',1],['6 h',6],['24 h',24],['7 días',168],['Todo',null]]){
-    $('quick').append(button(label,()=>updateRange(hours?Math.max(bounds[0],bounds[1]-hours*3600000):bounds[0],bounds[1])));
+    $('quick').append(button(label,()=>{ chartOrigin=undefined; updateRange(hours?Math.max(chartBounds[0],chartBounds[1]-hours*3600000):chartBounds[0],chartBounds[1]); }));
   }
   $('filter').onsubmit=e=>{
     e.preventDefault();
     const a=time($('from').value), b=time($('to').value);
-    if(!(a<b && a>=bounds[0] && b<=bounds[1])){ $('range-status').textContent='Selecciona un intervalo dentro de las fechas de la consulta, con inicio anterior al fin.'; return; }
+    if(!(a<b && a>=chartBounds[0] && b<=Math.max(chartBounds[1],range[1]))){ $('range-status').textContent='Selecciona un intervalo dentro de las fechas de la consulta, con inicio anterior al fin.'; return; }
     updateRange(a,b);
   };
   for(const [file,label] of [['informe.html','Informe HTML'],['datos_limpios.csv','Mediciones CSV'],['resumen_dashboard.json','Análisis JSON'],['calidad_transmision.csv','Continuidad CSV'],['sim_termo_retro.csv','SIM_TERMO retrospectiva CSV']]){
