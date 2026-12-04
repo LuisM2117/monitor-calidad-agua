@@ -143,8 +143,9 @@ export async function acknowledge(tx, desired, payload, now = Date.now()) {
 }
 
 export function analysisTrials(trials) {
-  return trials.filter(t=>t.kind === 'history' || t.start).map(t=>({
-    trial:t.trial, reservoir:t.reservoir, channel:t.channel,kind:t.kind,
-    start:t.start,end:t.end || new Date(Date.parse(t.start)+t.hours*HOUR).toISOString(),
-  }));
+  return trials.filter(t=>t.kind === 'history' || t.start).map(t=>{
+    const plannedEnd=t.kind === 'history'?t.end:new Date(Date.parse(t.start)+t.hours*HOUR).toISOString();
+    return {trial:t.trial,reservoir:t.reservoir,channel:t.channel,kind:t.kind,
+      start:t.start,end:t.end || plannedEnd,plannedEnd};
+  });
 }

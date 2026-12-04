@@ -157,7 +157,7 @@ const Investigacion = (() => {
       fits:{original:thermalFit(pairs),horario:thermalFit(hourly),variaciones:thermalFit(changes),
         calentamiento:thermalFit(byPhase.calentamiento),enfriamiento:thermalFit(byPhase.enfriamiento)}};
   }
-  function analyze(rows,start,end,step,evidence=[],isCycle=false) {
+  function analyze(rows,start,end,step,evidence=[],isCycle=false,nominal={}) {
     const window=rows.map(r=>({...r,t:Date.parse(r.fecha_peru)})).filter(r=>r.t>=start && r.t<end);
     const recorded=coverage(window.map(r=>r.t),start,end,step);
     const periods=[];
@@ -181,8 +181,8 @@ const Investigacion = (() => {
         const outside=points.filter(p=>!reference(p[1])).length;
         add('vd','I'+(idx+1),'D1',label,s.mean,unit,'Media de lecturas válidas',name,
           s.n ? state+' · '+outside+'/'+s.n+' fuera de referencia' : state);
-        add('vi','I2','D1','Desviación estándar · '+key,s.sd,unit,
-          'Desviación muestral del reservorio; repetibilidad instrumental pendiente',name,state);
+        add('vi','I2','D1','Desviación en el reservorio · '+key,s.sd,unit,
+          'Desviación estándar muestral de las lecturas del reservorio en el intervalo. Incluye la variación del agua durante el ensayo.',name,state);
         if (key==='Temperatura') {
           const eligible=isCycle && end-start===DAY && blocks.length===1 && origin==='REAL' && s.coverage.complete;
           add('vd','I5','D2','Fluctuación térmica diaria',eligible?s.amplitude:null,unit,
@@ -202,16 +202,60 @@ const Investigacion = (() => {
         add('vi','I'+k,dimension,label,e.result,e.unit,e.method,e.origin,e.state);
       else add('vi','I'+k,dimension,label,null,unit,method,'Pendiente de validación física',missing);
     }
+    add('vi','I2','D1','Repetibilidad instrumental',null,'unidad del sensor',
+      'Desviación muestral de medidas repetidas sobre el mismo patrón, bajo condiciones controladas.',
+      'Ensayo instrumental','Pendiente de validación física');
     const frequency=recorded.count>1?(recorded.count-1)*1000/(recorded.last-recorded.first):null;
-    add('vi','I8','D4','Frecuencia de registro',frequency,'Hz','Intervalos / tiempo entre la primera y la última marca',
+    add('vi','I8','D4','Cadencia observada de registros',frequency,'Hz','Número de intervalos entre registros recibidos dividido por el tiempo entre sus marcas de adquisición. Incluye huecos.',
       'Marcas de adquisición',recorded.complete?'Completo':'Incompleto');
-    add('vi','I8','D4','Frecuencia nominal de registro',1000/step,'Hz','Cadencia configurada', 'Teórico de diseño','Referencia');
+    for (const [label,seconds,method] of [
+      ['Adquisición de sensores',nominal.adquisicion ?? 2,'Periodo configurado para adquirir las lecturas. La cadencia efectiva requiere medición interna.'],
+      ['Actualización de la HMI (OLED)',nominal.refresco_OLED ?? .5,'Periodo de refresco configurado de la pantalla. La cadencia efectiva requiere medir sus actualizaciones.'],
+      ['Generación de registros',step/1000,'Periodo configurado para generar registros destinados al almacenamiento y transmisión.'],
+      ['Publicación web',nominal.actualizacion_web_programada ?? 900,'Intervalo programado entre ejecuciones. La frecuencia efectiva requiere observar varias publicaciones.'],
+    ]) {
+      add('vi','I8','D4',label,1/seconds,'Hz',method,'Configuración del sistema',
+        label==='Publicación web'?'Programada':'Nominal');
+    }
     for (const group of ['vd','vi']) matrix[group].sort((a,b)=>Number(a.id.slice(1))-Number(b.id.slice(1)));
     return {matrix,periods,phases,recorded,relation:relation(window,start,end,step,phases)};
   }
-  function interval(kind,anchor,trial,range) {
+  function elapsed(rows,trial,plannedEnd,now,step) {
+    if (!trial || !Number.isFinite(trial[0]) || !Number.isFinite(trial[1]) || !Number.isFinite(now)) return null;
+    const [start,finish]=trial;
+    const end=Math.max(start,Math.min(now,finish));
+    const elapsedMs=end-start;
+    const plannedMs=Number.isFinite(plannedEnd) && plannedEnd>start?plannedEnd-start:null;
+    const pct=plannedMs===null?null:100*Math.min(elapsedMs/plannedMs,1);
+    const records=coverage(rows.map(r=>Date.parse(r.fecha_peru)),start,end,step);
+    return {end,elapsedMs,plannedMs,pct,records};
+  }
+  function descriptive(rows,start,end,bucket) {
+    const groups=new Map();
+    const width={horario:HOUR,diario:DAY}[bucket];
+    for (const r of rows) {
+      const t=Date.parse(r.fecha_peru);
+      if (t<start || t>=end) continue;
+      const period=width ? Math.floor((t-LIMA)/width)*width+LIMA : null;
+      for (const [parameter,unit] of variables) {
+        if (!valid(r,parameter)) continue;
+        const origin=originName[r[parameter+'_origen']] || 'Procedencia sin identificar';
+        const id=JSON.stringify([period,parameter,origin]);
+        if (!groups.has(id)) groups.set(id,{period,parameter,unit,origin,points:[]});
+        groups.get(id).points.push([t,r[parameter]]);
+      }
+    }
+    return [...groups.values()].map(({points,...group})=>{
+      const values=points.map(p=>p[1]), avg=mean(values);
+      const min=points.reduce((a,b)=>b[1]<a[1]?b:a);
+      const max=points.reduce((a,b)=>b[1]>a[1]?b:a);
+      return {...group,min,max,mean:avg,sd:dispersion(values,avg),n:values.length};
+    }).sort((a,b)=>a.period-b.period || a.parameter.localeCompare(b.parameter) || a.origin.localeCompare(b.origin));
+  }
+  function interval(kind,anchor,trial,range,now=Date.now()) {
     if (kind==='custom') return range;
     if (kind==='trial') return trial;
+    if (kind==='now') return trial?[trial[0],Math.min(now,trial[1])]:null;
     if (kind==='cycle') {
       if (!trial) return null;
       if (anchor<trial[0] || anchor>=trial[1]) return null;
@@ -223,6 +267,6 @@ const Investigacion = (() => {
     return [start,start+width];
   }
   const within = (key,value) => variables.find(v=>v[0]===key)[3](value);
-  return {analyze,coverage,interval,rate,regression,within};
+  return {analyze,coverage,descriptive,elapsed,interval,rate,regression,within};
 })();
 if (typeof module !== 'undefined') module.exports=Investigacion;

@@ -239,7 +239,9 @@ def analyze(feeds, start, end, interval, output, channel, trial=None, demo=False
     dashboard['mediciones'] = [{k:r[k] for k in cols if k!='status'} for r in rows]
     dashboard['ensayos_configurados'] = [
         {**item,'start':item['start'].astimezone(LIMA).isoformat(),
-         'end':item['end'].astimezone(LIMA).isoformat()} for item in classification.records
+         'end':item['end'].astimezone(LIMA).isoformat(),
+         'plannedEnd':item['plannedEnd'].astimezone(LIMA).isoformat() if item.get('plannedEnd') else None}
+        for item in classification.records
     ]
     (output/'resumen_dashboard.json').write_text(json.dumps(dashboard,ensure_ascii=False,separators=(',',':'),allow_nan=False),encoding='utf-8')
     esc=html.escape

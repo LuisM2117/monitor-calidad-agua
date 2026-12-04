@@ -1,5 +1,5 @@
 const assert=require('node:assert/strict');
-const {analyze,coverage,interval,regression}=require('../web/investigacion.js');
+const {analyze,coverage,descriptive,elapsed,interval,regression}=require('../web/investigacion.js');
 const H=3600000, P=30000, day=24*H;
 const start=Date.parse('2026-12-03T16:13:00-05:00');
 const record=(i,origin='SIM_AUTO')=>{
@@ -23,6 +23,17 @@ assert.equal(cycle.matrix.vi.find(r=>r.id==='I5').result,null);
 assert.equal(new Set([...cycle.matrix.vd.map(r=>'VD'+r.id),...cycle.matrix.vi.map(r=>'VI'+r.id)]).size,16);
 assert.equal(interval('cycle',start+30*H,[start,start+72*H])[0],start+day);
 assert.equal(interval('shift',start,[start,start+72*H])[0],Date.parse('2026-12-03T12:00:00-05:00'));
+assert.deepEqual(interval('now',null,[start,start+72*H],null,start+H),[start,start+H]);
+assert.deepEqual(interval('now',null,[start,start+72*H],null,start+73*H),[start,start+72*H]);
+const progress=elapsed(rows.slice(0,60),[start,start+72*H],start+72*H,start+H,P);
+assert.equal(progress.elapsedMs,H);
+assert.equal(progress.records.pct,50);
+assert.equal(progress.pct,100/72);
+assert(Math.abs(elapsed(rows,[start,start+12*H],start+72*H,start+80*H,P).pct-100/6)<1e-10);
+const frequencies=cycle.matrix.vi.filter(r=>r.id==='I8');
+assert.deepEqual(frequencies.map(r=>r.result),[1/30,.5,2,1/30,1/900]);
+assert(cycle.matrix.vi.some(r=>r.id==='I2' && r.label==='Repetibilidad instrumental' && r.result===null));
+assert.equal(descriptive(rows,start,start+H,'global').find(s=>s.parameter==='pH').n,120);
 assert.equal(coverage([0,40000,80000],0,120000,P).complete,false);
 const modes=['SIM','SIM_AUTO','SIM_MANUAL','SIM_TERMO'];
 const methods=Array.from({length:480},(_,i)=>record(i,modes[Math.floor(i/120)]));

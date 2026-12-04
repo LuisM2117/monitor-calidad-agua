@@ -17,7 +17,8 @@ class EnsayosTest(unittest.TestCase):
             item, = cargar(remoto=True,publicar=True)
         self.assertEqual((item['trial'],item['reservoir'],item['channel']),('E02','R02','3592424'))
         self.assertEqual((item['end']-item['start']).total_seconds(),72*3600)
-        update = {**item,'start':'2026-12-03T16:14:00-05:00','end':item['end'].isoformat()}
+        update = {**item,'start':'2026-12-03T16:14:00-05:00','end':item['end'].isoformat(),
+                  'plannedEnd':item['plannedEnd'].isoformat()}
         with patch('ensayos.read_control',return_value=[update]):
             revised, = cargar(remoto=True,publicar=True)
         self.assertEqual(revised['start'].minute,14)
