@@ -159,7 +159,7 @@ def build():
         evidence_file = args.evidence_file or (ROOT/'evidencia_investigacion.json' if
                                                (ROOT/'evidencia_investigacion.json').is_file() else None)
         (staging/'evidencia.json').write_text(json.dumps(load_evidence(evidence_file),ensure_ascii=False),encoding='utf-8')
-        for name in ('index.html','estilo.css','app.js','investigacion.js'):
+        for name in ('index.html','estilo.css','app.js','investigacion.js','vistas.js'):
             shutil.copyfile(ROOT/'web'/name,staging/name)
         (staging/'plotly.min.js').write_text(get_plotlyjs(),encoding='utf-8')
         revisar_publicacion((p for p in staging.rglob('*') if p.is_file()),private)

@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="estilo.css">
   <script defer src="plotly.min.js"></script>
   <script defer src="investigacion.js"></script>
+  <script defer src="vistas.js"></script>
   <script defer src="app.js"></script>
 </head>
 <body>
@@ -21,7 +22,9 @@
     <div class="heading"><div><p class="eyebrow" id="source">ESTACIÓN DE MONITOREO</p><h1 id="title">Resumen general</h1><p id="period"></p></div>
     <div>
       <label hidden id="channel-label">Canal de ThingSpeak<select id="channel"></select></label>
-      <label>Ensayo / reservorio<select id="group" disabled aria-label="Ensayo y reservorio"></select></label>
+      <label>Vista de mediciones<select id="group" disabled aria-label="Vista de mediciones"></select></label>
+      <div class="quick"><button type="button" id="period-new" disabled>Nuevo periodo</button>
+        <button type="button" id="period-edit" hidden>Editar periodo</button></div>
       <a id="manage-trials" hidden rel="noreferrer">Gestionar ensayos</a>
     </div></div>
     <p role="status" id="message">Cargando mediciones…</p>
@@ -33,10 +36,11 @@
     <section id="graficas" hidden>
       <form id="filter" class="panel controls"><label>Inicio · Perú<input type="datetime-local" id="from" step="1" required></label><label>Fin exclusivo · Perú<input type="datetime-local" id="to" step="1" required></label><button class="primary">Aplicar intervalo</button>
       <div class="quick" id="quick" aria-label="Periodos hasta el final de la consulta"></div>
-      <label>Continuidad de las gráficas<select id="continuity"><option value="real" selected>Continuidad real</option><option value="connected">Línea conectada</option></select></label>
+      <label>TimeScale<select id="timescale"><option value="0">Registros originales</option><option value="1">1 minuto</option><option value="5">5 minutos</option><option value="15">15 minutos</option><option value="30">30 minutos</option><option value="60">1 hora</option><option value="360">6 horas</option><option value="1440">24 horas</option></select></label>
+      <label>Resumen<select id="chart-method" disabled><option value="media">Media</option><option value="mediana">Mediana</option><option value="maximo">Máximo</option><option value="minimo">Mínimo</option><option value="banda">Media y banda mín.–máx.</option></select></label>
+      <label>Estilo<select id="chart-style"><option value="lines+markers">Líneas</option><option value="markers">Puntos</option></select></label>
       <label id="interventions-label" hidden><input type="checkbox" id="show-interventions" checked> Mostrar intervenciones</label></form>
-      <small id="interventions-note" hidden>Las franjas sombreadas indican pruebas de profundidad, comprobación de pH o estabilización excluidas de los indicadores.</small>
-      <p id="gap-note" hidden>Los tramos grises discontinuos unen lecturas válidas de la misma procedencia y solo indican que faltan mediciones válidas entre sus extremos.</p>
+      <small id="interventions-note" hidden>Las franjas sombreadas indican las intervenciones documentadas y sus periodos de estabilización.</small>
       <p id="range-status" role="status"></p><div class="charts" id="charts"></div>
     </section>
     <section id="indicadores" hidden>
@@ -46,8 +50,9 @@
         <button type="button" role="tab" id="research-tab-stats" aria-controls="research-panel-stats" aria-selected="false" tabindex="-1" data-research-tab="stats">Estadísticos descriptivos</button>
       </div>
       <form class="panel controls" id="research-filter">
-        <label>Periodo<select id="research-kind"><option value="trial">Todo el ensayo transcurrido</option><option value="hour">Intervalos de 1 h desde el inicio</option><option value="shift">Franjas de 6 h de Perú</option><option value="cycle">Ciclos de 24 h desde el inicio</option><option value="custom">Intervalo personalizado</option></select></label>
+        <label>Periodo<select id="research-kind"><option value="trial">Toda la vista hasta el último corte</option><option value="hour">Intervalos de 1 h desde el inicio</option><option value="shift">Franjas de 6 h de Perú</option><option value="cycle">Ciclos de 24 h desde el inicio</option><option value="custom">Intervalo personalizado</option></select></label>
         <label id="research-base-label" hidden>Datos<select id="research-base"><option value="thesis">Corte verificado de la tesis</option><option value="live">Historial actualizado</option></select></label>
+        <label id="research-interventions-label" hidden><input type="checkbox" id="research-interventions"> Incluir intervenciones (exploratorio)</label>
         <label id="research-slot-label" hidden>Intervalo (Perú)<select id="research-slot"></select></label>
         <label id="research-anchor-label" hidden>Inicio (Perú)<input type="datetime-local" id="research-anchor" step="1"></label>
         <label id="research-end-label" hidden>Fin exclusivo (Perú)<input type="datetime-local" id="research-end" step="1"></label>
@@ -96,7 +101,19 @@
         <p id="instrument-period"></p><div class="research-grid" id="research-vi"></div>
       </details>
       <div class="panel"><h2>Archivos del análisis completo</h2><div id="files" class="downloads"></div></div></section>
-    <dialog id="detail"><div class="panel-head"><h2 id="detail-title"></h2><button id="close">Cerrar</button></div><p id="detail-gap-note" hidden></p><div class="plot large" id="detail-plot"></div><button id="detail-csv">CSV del intervalo visible</button></dialog>
+    <dialog id="period-dialog"><h2 id="period-title"></h2>
+      <form id="period-form" class="controls">
+        <label>Nombre<input id="period-name" maxlength="100" required></label>
+        <label>Identificador<input id="period-id" maxlength="24" pattern="[A-Za-z0-9_\-]+" required></label>
+        <label>Canal<input id="period-channel" readonly></label>
+        <label>Inicio · Perú<input id="period-start" type="datetime-local" step="1" required></label>
+        <label>Fin exclusivo · Perú<input id="period-end" type="datetime-local" step="1" required></label>
+        <button class="primary">Guardar</button><button type="button" id="period-cancel">Cancelar</button>
+        <button type="button" id="period-delete" hidden>Eliminar periodo</button>
+      </form>
+      <p id="period-error" role="status"></p><small>Los periodos personalizados se guardan en este navegador.</small>
+    </dialog>
+    <dialog id="detail"><div class="panel-head"><h2 id="detail-title"></h2><button id="close">Cerrar</button></div><div class="plot large" id="detail-plot"></div><div class="quick"><button id="detail-csv">CSV original visible</button><button id="detail-grouped">CSV agrupado visible</button><button id="detail-png">PNG</button></div></dialog>
   </main>
   <footer><div class="wrap"><span>Universidad Nacional de Ingeniería · Perú</span><span id="updated"></span></div></footer>
 </body>

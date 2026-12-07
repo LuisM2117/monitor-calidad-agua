@@ -1,0 +1,48 @@
+const assert = require('node:assert/strict');
+const {test} = require('node:test');
+const {read,save,remove,select,aggregate} = require('../web/vistas.js');
+const I = require('../web/investigacion.js');
+const t = Date.parse('2026-12-06T16:13:00-05:00');
+const min = 60_000;
+const channel = '3592424';
+
+test('guardar, editar y eliminar vistas superpuestas no altera los ensayos',()=>{
+  const memory=new Map();
+  const storage={getItem:k=>memory.get(k),setItem:(k,v)=>memory.set(k,v)};
+  const bounds=[t-4*86400000,t+86400000];
+  assert.equal(read(storage)[0].end-read(storage)[0].start,96*3600000);
+  const first=save(storage,{id:'a',name:'Antes del cierre',channel,start:t-min,end:t+min},bounds);
+  const second=save(storage,{id:'b',name:'Después del cierre',channel,start:t,end:t+3*min},bounds);
+  assert.equal(read(storage).length,3);
+  assert.throws(()=>save(storage,first,bounds),/ya existe/);
+  assert.throws(()=>save(storage,{...first,end:t+2*86400000},bounds,'A'),/historial publicado/);
+  const saved=save(storage,{...first,id:'C',name:'Otro recorte'},bounds,'A');
+  assert.equal(saved.id,'C');
+  remove(storage,channel,second.id);
+  assert.deepEqual(read(storage).map(p=>p.id),['AMP96','C']);
+  const rows=[{channel_id:channel,entry_id:1,fecha_peru:new Date(t-min).toISOString(),ensayo:'E02'},
+    {channel_id:channel,entry_id:2,fecha_peru:new Date(t).toISOString(),ensayo:'E01'},
+    {channel_id:channel,entry_id:3,fecha_peru:new Date(t+min).toISOString(),ensayo:'E01'},
+    {channel_id:'7654',entry_id:2,fecha_peru:new Date(t).toISOString(),ensayo:'E03'}];
+  assert.deepEqual(select(rows,channel,first.start,first.end),rows.slice(0,2));
+  assert.deepEqual(select(rows,channel,second.start,second.end),rows.slice(1,3));
+  assert.equal(I.tally(select(rows,channel,t,t+3*min),t,t+3*min,min,[]).availability,200/3);
+});
+
+test('agrupa cada procedencia por separado con extremos, límites PET y huecos',()=>{
+  const start=Date.parse('2026-12-07T00:02:00-05:00'), end=start+20*min;
+  const records=[[0,9,'REAL'],[min/2,1,'REAL'],[min,3,'REAL'],[min,100,'SIM'],
+    [8*min,5,'REAL'],[20*min,999,'REAL']].map(([delta,value,origin],i)=>
+    ({t:start+delta,value,origin,row:{entry_id:i},intervention:i===0?'Prueba':''}));
+  const bins=aggregate(records,start,end,5,'banda',min);
+  const [first,last,sim]=bins;
+  assert.deepEqual([first.start,first.end,first.n,first.value,first.min,first.max,first.interventions],
+    [start,start+3*min,3,13/3,1,9,1]);
+  assert.deepEqual([last.start,last.gap,sim.n,sim.value],[start+8*min,true,1,100]);
+  assert.equal(aggregate(records,start,end,5,'mediana',min)[0].value,3);
+  assert.equal(aggregate(records,start,end,5,'maximo',min)[0].value,9);
+  assert.equal(aggregate(records,start,end,5,'minimo',min)[0].value,1);
+  assert.equal(aggregate(records,start,end,1440,'media',min)[0].bucket,start-2*min);
+  assert.equal(aggregate(records,start,end,0,'media',min).length,0);
+  assert.equal(records[0].value,9);
+});

@@ -100,6 +100,15 @@ def verify(folder):
                 check(point[field]==sample[field],'Identidad térmica retrospectiva incorrecta.')
             for field,value in point.items():
                 check(row[field]==('' if value is None else str(value)),'Simulación retrospectiva distinta en CSV y JSON.')
+    if extended := data.get('sim_termo_extension'):
+        end_e02 = next(datetime.fromisoformat(t['end']) for t in data['ensayos_configurados']
+                       if t['trial']=='E02' and t['reservoir']=='R02' and t['channel']==data['canal'])
+        originals = {(r['channel_id'],r['entry_id']):r['fecha_peru'] for r in data['mediciones']}
+        keys = [(r['channel_id'],r['entry_id']) for r in extended]
+        check(len(keys)==len(set(keys)) and not set(keys).intersection((r['channel_id'],r['entry_id']) for r in retro),
+              'La extensión térmica se superpone con la reconstrucción oficial.')
+        check(all(originals.get(key)==r['fecha_peru'] and datetime.fromisoformat(r['fecha_peru'])>=end_e02
+                  for key,r in zip(keys,extended)), 'La extensión térmica incluye lecturas fuera del periodo.')
     if (thesis := data.get('corte_tesis')) and thesis['complete']:
         left,right = map(datetime.fromisoformat,(thesis['start'],thesis['end']))
         originals = [r for r in data['mediciones'] if (r['channel_id'],r['ensayo'],r['reservorio'])==

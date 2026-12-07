@@ -69,8 +69,8 @@ class Estado:
         return orp, ntu, omitido, observado
 
 
-def reconstruir(rows, parse_time, escenario='sedimentacion', semilla=1, inicio=0):
-    estado = Estado(u=3 if escenario == 'incorporacion' else 7)
+def reconstruir(rows, parse_time, escenario='sedimentacion', semilla=1, inicio=0, estado_anterior=None):
+    estado = Estado(**estado_anterior) if estado_anterior else Estado(u=3 if escenario == 'incorporacion' else 7)
     retro = []
     for r in rows:
         if fin_retro(r):

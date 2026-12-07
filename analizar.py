@@ -35,6 +35,25 @@ def corte_tesis(rows, channel, start, end):
         retrospective,_ = reconstruir(selected,parse_time,inicio=int(left.timestamp()))
     return {**config,'complete':complete,'retrospective':retrospective}
 
+
+def extension_termica(rows, official, retro, state, finish, classification):
+    """Continúa el estado de E02 en mediciones compatibles del mismo reservorio."""
+    if not official or len(retro)!=len(official):
+        return []
+    reservoir = tags(official[-1]['status']).get('RES')
+    if not reservoir:
+        return []
+    extended = []
+    for row in rows:
+        if row['_t'] < finish:
+            continue
+        if ((row['ensayo'],row['reservorio']) in classification.bounds or
+                tags(row['status']).get('RES')!=reservoir):
+            break
+        extended.append(row)
+    values,_ = reconstruir(extended,parse_time,estado_anterior=state)
+    return values
+
 def parse_time(s, naive_tz=LIMA):
     stamp = s.strip()
     if stamp.endswith(' UTC'):
@@ -214,9 +233,13 @@ def analyze(feeds, start, end, interval, output, channel, trial=None, demo=False
     e02 = next((item for item in classification.records if (item['channel'],item['trial'],item['reservoir'])
                 == ('3592424','E02','R02') and start<=item['start']),None)
     retro = []
+    extended = []
     if e02:
-        retro,_ = reconstruir((r for r in rows if (r['ensayo'],r['reservorio'])==('E02','R02')
-                               and e02['start']<=r['_t']<e02['end']),parse_time,inicio=int(e02['start'].timestamp()))
+        official = [r for r in rows if (r['ensayo'],r['reservorio'])==('E02','R02')
+                    and e02['start']<=r['_t']<e02['end']]
+        retro,state = reconstruir(official,parse_time,inicio=int(e02['start'].timestamp()))
+        if end>=e02['end']:
+            extended = extension_termica(rows,official,retro,state,e02['end'],classification)
     if retro:
         csvout(output/'sim_termo_retro.csv',list(retro[0]),retro)
     thesis = corte_tesis(rows,str(channel),start,end)
@@ -283,6 +306,8 @@ def analyze(feeds, start, end, interval, output, channel, trial=None, demo=False
     )
     dashboard['mediciones'] = [{k:r[k] for k in cols if k!='status'} for r in rows]
     dashboard['sim_termo_retro'] = retro
+    if extended:
+        dashboard['sim_termo_extension'] = extended
     if thesis:
         dashboard['corte_tesis'] = thesis
     dashboard['ensayos_configurados'] = [

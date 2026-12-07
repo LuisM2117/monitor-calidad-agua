@@ -11,6 +11,7 @@ const Investigacion = (() => {
   const originName = {REAL:'REAL · experimental',SIM:'SIM · histórica',SIM_MANUAL:'SIM · potenciómetros',
     SIM_AUTO:'SIM · automática',SIM_TERMO:'SIM · modelo térmico anterior',
     SIM_TERMO_ESP32:'SIM_TERMO · ESP32',SIM_TERMO_RETRO:'SIM_TERMO · retrospectiva',
+    SIM_TERMO_RETRO_EXT:'SIM_TERMO · extensión retrospectiva',
     NO_IDENTIFICADO:'Procedencia sin identificar'};
   const pending = {
     1:['D1','Error absoluto medio de las lecturas del sensor (MAE)','pH','Media de las diferencias absolutas respecto a una solución de referencia.','Referencia y lecturas emparejadas'],
@@ -98,9 +99,9 @@ const Investigacion = (() => {
   const simulatedField = key => key==='ORP' || key==='Turbidez';
   function includesOrigin(key,origin,mode) {
     if (!simulatedField(key) || mode==='compare' || !mode || origin==='REAL') return true;
-    if (mode==='retro') return origin==='SIM_TERMO_RETRO';
+    if (mode==='retro') return origin==='SIM_TERMO_RETRO' || origin==='SIM_TERMO_RETRO_EXT';
     if (mode==='esp') return origin==='SIM_TERMO_ESP32';
-    const thermal=origin==='SIM_TERMO_RETRO' || origin==='SIM_TERMO_ESP32';
+    const thermal=origin==='SIM_TERMO_RETRO' || origin==='SIM_TERMO_RETRO_EXT' || origin==='SIM_TERMO_ESP32';
     return mode==='thermal'?thermal:!thermal;
   }
   function selectedSeries(rows,key,mode) {
@@ -112,7 +113,7 @@ const Investigacion = (() => {
     };
     for (const r of rows) {
       if (valid(r,key)) add(r[key+'_origen'] || 'NO_IDENTIFICADO',r.t,r[key]);
-      if (simulatedField(key)) add('SIM_TERMO_RETRO',r.t,r.retro?.[key+'_SIM_TERMO_RETRO']);
+      if (simulatedField(key)) add(r.retro?.origin||'SIM_TERMO_RETRO',r.t,r.retro?.[key+'_SIM_TERMO_RETRO']);
     }
     return [...groups].map(([origin,points])=>({origin,points}));
   }
@@ -313,7 +314,7 @@ const Investigacion = (() => {
       };
       for (const [parameter,unit] of variables) {
         if (valid(r,parameter)) add(parameter,unit,r[parameter+'_origen'],r[parameter]);
-        if (mode && simulatedField(parameter)) add(parameter,unit,'SIM_TERMO_RETRO',r.retro?.[parameter+'_SIM_TERMO_RETRO']);
+        if (mode && simulatedField(parameter)) add(parameter,unit,r.retro?.origin||'SIM_TERMO_RETRO',r.retro?.[parameter+'_SIM_TERMO_RETRO']);
       }
     }
     return [...groups.values()].map(({points,...group})=>{

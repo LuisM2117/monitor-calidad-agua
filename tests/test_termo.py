@@ -3,7 +3,8 @@ import os
 import subprocess
 import unittest
 
-from analizar import parse_time
+from analizar import extension_termica, parse_time
+from ensayos import Clasificacion
 from termo import CADENCIA, Estado, reconstruir, viscosidad
 
 UTC = 1796332380
@@ -71,6 +72,30 @@ class TermoTest(unittest.TestCase):
         rows[1]['termico_previo_usb'] = True
         retro,state = reconstruir(rows,parse_time)
         self.assertEqual([r['entry_id'] for r in retro],[0])
+
+    def test_extension_96_horas_continua_estado_sin_cambiar_e02(self):
+        from datetime import timedelta
+        first = parse_time('2026-12-03T16:13:00-05:00')
+        finish = first + timedelta(hours=72)
+        rows = []
+        for i in range(96*120):
+            t = first + timedelta(seconds=i*30)
+            rows.append({'_t':t,'fecha_peru':t.isoformat(),'entry_id':i+1,'channel_id':'3592424',
+                         'pH':7.1,'pH_origen':'REAL','Temperatura':24+i%11/10,'Temperatura_origen':'REAL',
+                         'ORP_origen':'SIM','Turbidez_origen':'SIM','status':'RES=RES-001',
+                         'ensayo':'E02' if t<finish else 'ENS-001','reservorio':'R02' if t<finish else 'RES-001'})
+        official,after = rows[:72*120],rows[72*120:]
+        retro,state = reconstruir(official,parse_time)
+        classification = Clasificacion([], '3592424')
+        extended = extension_termica(rows,official,retro,state,finish,classification)
+        all_values,_ = reconstruir(rows,parse_time)
+        self.assertEqual(retro+extended,all_values)
+        restarted,_ = reconstruir(after,parse_time)
+        self.assertNotEqual(extended[0]['ORP_SIM_TERMO_RETRO'],restarted[0]['ORP_SIM_TERMO_RETRO'])
+        after[3]['status'] = 'RES=RES-002'
+        self.assertEqual(extension_termica(rows,official,retro,state,finish,classification),extended[:3])
+        after[1]['termico_esp32'] = True
+        self.assertEqual(extension_termica(rows,official,retro,state,finish,classification),extended[:1])
 
     @unittest.skipUnless(os.getenv('TERMO_CPP'),'requiere el ejecutable nativo de paridad')
     def test_paridad_cpp(self):

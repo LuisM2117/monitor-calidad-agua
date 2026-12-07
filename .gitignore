@@ -24,11 +24,13 @@
 !tests/test_ensayos.py
 !tests/test_termo.py
 !tests/investigacion.cjs
+!tests/vistas.cjs
 !requirements*.txt
 !web/
 !web/index.html
 !web/app.js
 !web/investigacion.js
+!web/vistas.js
 !web/estilo.css
 !.github/
 !.github/workflows/
