@@ -1,0 +1,50 @@
+[
+  {
+    "id": "VI-I1", "origin": "REAL", "channel": "3592424", "result": 0.03699, "unit": "pH",
+    "method": "Suma de errores absolutos dividida entre 325 lecturas pos-EMA, ponderada por el tamaño de cada secuencia.",
+    "state": "Banco E01, 27 de noviembre. Soluciones nominales del canal de pH.",
+    "details": ["Tablas 29 y 30 del capítulo III. El DS18B20 requiere verificación independiente.", "ORP y turbidez simulados carecen de error metrológico de sensor físico."]
+  },
+  {
+    "id": "VI-I2", "origin": "REAL", "channel": "3592424", "result": 0.04070, "unit": "pH",
+    "method": "Raíz de las varianzas internas ponderadas por sus grados de libertad. Se agrupan cuatro secuencias pos-EMA.",
+    "state": "Banco E01, 27 de noviembre. 325 lecturas de pH.",
+    "details": [
+      "pH 4,00 A · n 84 · media 3,99750 · MAE 0,02527 · s 0,04663",
+      "pH 4,00 B · n 83 · media 4,01087 · MAE 0,01786 · s 0,06005",
+      "pH 6,86 · n 56 · media 6,85850 · MAE 0,01565 · s 0,02818",
+      "pH 9,18 · n 102 · media 9,10609 · MAE 0,07391 · s 0,01084",
+      "Tabla 31 · primera prueba de banco EMA, 11 lecturas · s de 0,01000 a 0,00505 pH · reducción 49,5 %."
+    ]
+  },
+  {
+    "id": "VI-I3", "origin": "REAL", "channel": "3592424", "result": "1,32–1,86", "unit": "V",
+    "method": "Medición con multímetro de la salida PO y de la entrada GPIO34 en tres puntos.",
+    "state": "Banco · tabla 32 del capítulo III.",
+    "details": ["Factor del divisor · teórico 0,60 · experimental 0,600–0,605."]
+  },
+  {
+    "id": "VI-I4", "origin": "REAL", "channel": "3592424", "result": "3,30 y 3,10", "unit": "mV pico a pico",
+    "method": "Diferencia entre el máximo y el mínimo de cada secuencia de tensión indicada por el ADC.",
+    "state": "Banco · tabla 33. Pendiente la comparación aislada con y sin condensadores.",
+    "details": ["Serie 1 · 11 lecturas · 3,30 mV pico a pico.", "Serie 2 · 34 lecturas · 3,10 mV pico a pico."]
+  },
+  {
+    "id": "VI-I5", "origin": "TEORICO", "channel": "3592424", "result": null, "unit": "mV/código",
+    "method": "Dividir el cambio de tensión de referencia por la diferencia de códigos crudos.",
+    "state": "Pendiente medir el paso local y la resolución efectiva.",
+    "details": ["ADC SAR · resolución nominal 12 bits · 4096 códigos · atenuación configurada 11 dB."]
+  },
+  {
+    "id": "VI-I6", "origin": "REAL", "channel": "3592424", "result": 93.33, "unit": "mV",
+    "method": "Media de las diferencias absolutas entre la indicación del multímetro y la del ESP32.",
+    "state": "Banco · tabla 34. Diferencia absoluta máxima de 100 mV.",
+    "details": ["Multímetro → ESP32 → diferencia absoluta (mV)", "1860 → 1780 → 80", "1580 → 1480 → 100", "1320 → 1220 → 100"]
+  },
+  {
+    "id": "VI-I7", "origin": "REAL", "channel": "3592424", "result": null, "unit": "ms",
+    "method": "Medir desde el inicio de adquisición hasta el fin de la actualización de esa lectura en OLED.",
+    "state": "Pendiente de medición específica de latencia de pantalla.",
+    "details": ["Tiempo de procesamiento experimental independiente · aproximadamente 73,1 ms · apartado 3.2.2."]
+  }
+]

@@ -4,8 +4,8 @@ const Investigacion = (() => {
   const QUANTUM = .125; // DS18B20 configurado a 11 bits.
   const variables = [
     ['pH','pH','Potencial de hidrógeno',x=>x>=6.5 && x<=8.5],
-    ['ORP','mV','Potencial redox',x=>x>=650],
-    ['Temperatura','°C','Temperatura',x=>x<25],
+    ['ORP','mV','Potencial de oxidación-reducción',x=>x>=650],
+    ['Temperatura','°C','Temperatura',x=>x<=25],
     ['Turbidez','NTU','Turbidez',x=>x<=5],
   ];
   const originName = {REAL:'REAL · experimental',SIM:'SIM · histórica',SIM_MANUAL:'SIM · potenciómetros',
@@ -13,11 +13,12 @@ const Investigacion = (() => {
     SIM_TERMO_ESP32:'SIM_TERMO · ESP32',SIM_TERMO_RETRO:'SIM_TERMO · retrospectiva',
     NO_IDENTIFICADO:'Procedencia sin identificar'};
   const pending = {
-    1:['D1','Porcentaje de error del sensor','%','Diferencia respecto a un patrón trazable, relativa al patrón.','Referencia y lecturas emparejadas'],
-    3:['D2','Rango de voltaje adaptado al ADC','mV','Mínimo y máximo bajo condiciones controladas.','Medición en la entrada del ADC'],
-    4:['D2','Fluctuación del voltaje de salida','mV','Amplitud pico a pico y desviación en un tramo estable.','Serie de voltaje bajo condición estable'],
-    5:['D3','Resolución efectiva del convertidor','mV/bit','Estimar el menor cambio distinguible frente a la dispersión medida.','Barrido de entrada y repetición de códigos'],
-    6:['D3','Error de cuantificación del ADC','mV','Aislar el residuo del código cuantizado respecto al modelo de transferencia.','Referencias, transiciones de código y otros errores separados'],
+    1:['D1','Error absoluto medio de las lecturas del sensor (MAE)','pH','Media de las diferencias absolutas respecto a una solución de referencia.','Referencia y lecturas emparejadas'],
+    2:['D1','Desviación estándar agrupada de las lecturas','pH','Agrupa las varianzas internas de las secuencias controladas.','Pendiente de validación física'],
+    3:['D2','Rango de tensión adaptada al ADC','V','Mínimo y máximo bajo condiciones controladas.','Medición en la entrada del ADC'],
+    4:['D2','Fluctuación de tensión acondicionada','mV','Amplitud pico a pico en un tramo estable.','Serie de tensión bajo condición estable'],
+    5:['D3','Paso de conversión del ADC','mV/código','Cociente entre el cambio de tensión de referencia y el cambio en códigos crudos.','Medición experimental pendiente'],
+    6:['D3','Diferencia de conversión respecto a una referencia de tensión','mV','Diferencia absoluta media entre el ESP32 y la referencia de tensión.','Pendiente de contraste experimental'],
     7:['D4','Latencia de despliegue en pantalla','ms','Diferencia entre inicio de adquisición y fin de actualización OLED del mismo ciclo.','Marcas temporales emparejadas en placa'],
   };
   const mean = xs=>xs.length ? xs.reduce((a,b)=>a+b,0)/xs.length : null;
@@ -61,6 +62,29 @@ const Investigacion = (() => {
     return {count,expected,pct,gaps,complete,first,last:previous,maxGap};
   }
   const valid = (r,key) => Number.isFinite(r[key]) && r[key+'_origen'] !== 'INVALIDO';
+  const identity = r => String(r.channel_id)+':'+r.entry_id;
+  function unique(rows) {
+    const seen=new Set();
+    return rows.filter(r=>{
+      if (r.entry_id==null || r.channel_id==null) return true;
+      const key=identity(r);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }).sort((a,b)=>Date.parse(a.fecha_peru)-Date.parse(b.fecha_peru) || a.entry_id-b.entry_id);
+  }
+  function intervention(stamp, interventions=[]) {
+    return interventions.find(i=>stamp>=i.start && stamp<i.end);
+  }
+  function counts(expected,available,eligible) {
+    return {expected,available,eligible,excluded:available-eligible,missing:Math.max(0,expected-available),
+      availability:expected?100*available/expected:null,analysisCoverage:expected?100*eligible/expected:null};
+  }
+  function tally(rows,start,end,step,interventions) {
+    const times=unique(rows.filter(r=>{const t=Date.parse(r.fecha_peru);return t>=start && t<end;}));
+    return counts(Math.floor((end-start)/step),times.length,
+      times.filter(r=>!intervention(Date.parse(r.fecha_peru),interventions)).length);
+  }
   function series(rows,key) {
     const blocks=[];
     for (const r of rows) {
@@ -74,6 +98,8 @@ const Investigacion = (() => {
   const simulatedField = key => key==='ORP' || key==='Turbidez';
   function includesOrigin(key,origin,mode) {
     if (!simulatedField(key) || mode==='compare' || !mode || origin==='REAL') return true;
+    if (mode==='retro') return origin==='SIM_TERMO_RETRO';
+    if (mode==='esp') return origin==='SIM_TERMO_ESP32';
     const thermal=origin==='SIM_TERMO_RETRO' || origin==='SIM_TERMO_ESP32';
     return mode==='thermal'?thermal:!thermal;
   }
@@ -90,29 +116,34 @@ const Investigacion = (() => {
     }
     return [...groups].map(([origin,points])=>({origin,points}));
   }
-  function rate(points,start,end,step) {
+  function rate(points,start,end,step,protocol=false) {
     if (end-start<2*ENDPOINT) return {value:null,n1:0,n2:0,c1:0,c2:0,note:'Se requieren dos ventanas disjuntas de 5 min.'};
-    const first=points.filter(p=>p[0]<start+ENDPOINT);
-    const last=points.filter(p=>p[0]>=end-ENDPOINT);
-    const before=coverage(first.map(p=>p[0]),start,start+ENDPOINT,step);
-    const after=coverage(last.map(p=>p[0]),end-ENDPOINT,end,step);
+    const left=protocol?(points[0]?.[0]??start):start;
+    const right=protocol?(points.at(-1)?.[0]??end)+1:end;
+    const first=points.filter(p=>p[0]<left+ENDPOINT);
+    const last=points.filter(p=>p[0]>=right-ENDPOINT);
+    const before=coverage(first.map(p=>p[0]),left,left+ENDPOINT,step);
+    const after=coverage(last.map(p=>p[0]),right-ENDPOINT,right,step);
     const t1=mean(first.map(p=>p[0])), t2=mean(last.map(p=>p[0]));
-    const eligible=before.count>=2 && after.count>=2 && before.pct>=50 && after.pct>=50 && t2>t1;
+    const eligible=protocol?before.count>=8 && after.count>=8 && first.at(-1)?.[0]<last[0]?.[0]:
+      before.count>=2 && after.count>=2 && before.pct>=50 && after.pct>=50 && t2>t1;
     const delta=eligible?mean(last.map(p=>p[1]))-mean(first.map(p=>p[1])):null;
     return {value:eligible?delta*HOUR/(t2-t1):null,delta,
       n1:first.length,n2:last.length,c1:before.pct,c2:after.pct,t1,t2,
-      note:eligible?'':'Cobertura insuficiente en uno o ambos extremos.'};
+      note:eligible?'':protocol?'Se requieren ocho marcas válidas en cada extremo y ventanas sin lecturas compartidas.':
+        'Cobertura insuficiente en uno o ambos extremos.'};
   }
-  function stats(points,start,end,step) {
+  function stats(points,start,end,step,protocol=false) {
     const values=points.map(p=>p[1]), ts=points.map(p=>p[0]);
     const m=mean(values);
     const min=points.reduce((p,x)=>!p || x[1]<p[1]?x:p,null);
     const max=points.reduce((p,x)=>!p || x[1]>p[1]?x:p,null);
     const coverageInfo=coverage(ts,start,end,step);
+    if (protocol && coverageInfo.expected) coverageInfo.pct=100*Math.min(1,coverageInfo.count/coverageInfo.expected);
     return {n:values.length,mean:m,min,max,sd:dispersion(values,m),
       amplitude:points.length>1?max[1]-min[1]:null,net:points.length>1?values.at(-1)-values[0]:null,
       slope:regression(ts.map(t=>(t-start)/HOUR),values)?.slope??null,
-      rate:rate(points,start,end,step),coverage:coverageInfo};
+      rate:rate(points,start,end,step,protocol),coverage:coverageInfo};
   }
   function phase(points,step) {
     const width=HOUR/2, bins=new Map();
@@ -178,9 +209,13 @@ const Investigacion = (() => {
       fits:{original:thermalFit(pairs),horario:thermalFit(hourly),variaciones:thermalFit(changes),
         calentamiento:thermalFit(byPhase.calentamiento),enfriamiento:thermalFit(byPhase.enfriamiento)}};
   }
-  function analyze(rows,start,end,step,evidence=[],isCycle=false,nominal={},mode,fullPeriod=true) {
-    const window=rows.map(r=>({...r,t:Date.parse(r.fecha_peru)})).filter(r=>r.t>=start && r.t<end);
-    const recorded=coverage(window.map(r=>r.t),start,end,step);
+  function analyze(rows,start,end,step,evidence=[],isCycle=false,nominal={},mode,fullPeriod=true,protocol=null) {
+    const acquired=unique(rows.filter(r=>{const t=Date.parse(r.fecha_peru);return t>=start && t<end;}))
+      .map(r=>({...r,t:Date.parse(r.fecha_peru)}));
+    const window=acquired.filter(r=>!intervention(r.t,protocol?.interventions));
+    const recorded=coverage(acquired.map(r=>r.t),start,end,step);
+    const expected=Math.floor((end-start)/step);
+    const tally=counts(expected,acquired.length,window.length);
     const periods=[];
     const matrix={vd:[],vi:[]};
     const add=(group,id,dimension,label,result,unit,method,origin,state)=>
@@ -193,7 +228,7 @@ const Investigacion = (() => {
       for (const [segment,{origin,points}] of blocks.entries()) {
         const segmentStart=!mode && segment ? points[0][0] : start;
         const segmentEnd=(!mode && blocks[segment+1]?.points[0][0]) || end;
-        const s=stats(points,segmentStart,segmentEnd,step);
+        const s=stats(points,segmentStart,segmentEnd,step,Boolean(protocol));
         const timeState=fullPeriod?'Periodo transcurrido':'Periodo parcial';
         const name=originName[origin] || 'Sin datos';
         const state=!s.n?'Sin observaciones':s.coverage.complete?'Completo':'Incompleto';
@@ -203,17 +238,15 @@ const Investigacion = (() => {
         const outside=points.filter(p=>!reference(p[1])).length;
         add('vd','I'+(idx+1),'D1',label,s.mean,unit,'Media de lecturas válidas',name,
           s.n ? state+' · '+outside+'/'+s.n+' fuera de referencia' : state);
-        Object.assign(matrix.vd.at(-1),{n:s.n,min:s.min?.[1],max:s.max?.[1],sd:s.sd,
+        Object.assign(matrix.vd.at(-1),{n:s.n,min:s.min?.[1],max:s.max?.[1],minTime:s.min?.[0],maxTime:s.max?.[0],sd:s.sd,
           inside:s.n?100*(s.n-outside)/s.n:null,outside:s.n?100*outside/s.n:null,cobertura:s.coverage.pct});
-        add('vi','I2','D1','Desviación en el reservorio · '+key,s.sd,unit,
-          'Desviación estándar muestral de las lecturas del reservorio en el intervalo. Incluye la variación del agua durante el ensayo.',name,state);
         if (key==='Temperatura') {
-          const eligible=isCycle && end-start===DAY && blocks.length===1 && origin==='REAL' && s.coverage.complete;
+          const eligible=isCycle && end-start===DAY && blocks.length===1 && origin==='REAL' && (protocol?s.n>1:s.coverage.complete);
           const partial=mode && !eligible && origin==='REAL' && end-start<=DAY ? s.amplitude : null;
           add('vd','I5','D2',partial!==null?'Amplitud térmica parcial':'Fluctuación térmica diaria',eligible?s.amplitude:partial,unit,
             partial!==null?'T máxima − T mínima de las lecturas reales del tramo disponible':
-              'T máxima − T mínima en ciclo completo, con datos reales',name,
-            eligible?'Ciclo con cobertura completa':partial!==null?'Amplitud del tramo observado · '+timeState:
+              'T máxima − T mínima de las lecturas válidas del ciclo de 24 h',name,
+            eligible?state:partial!==null?'Amplitud del tramo observado · '+timeState:
               s.n?'Consultar los ciclos consecutivos':'Sin observaciones');
         } else {
           const index={ORP:6,pH:7,Turbidez:8}[key];
@@ -223,31 +256,36 @@ const Investigacion = (() => {
         }
         Object.assign(matrix.vd.at(-1),{cobertura:s.coverage.pct,n:s.n,
           ...(key==='Temperatura'?{}:{cobertura_inicio:s.rate.c1,cobertura_fin:s.rate.c2})});
+        if (key==='Temperatura' && protocol) {
+          add('vd','I5','D2','Tasa de variación de temperatura',s.rate.value,'°C/h',
+            'Complemento de I5. Diferencia de las medias de cinco minutos dividida por el tiempo entre sus centros.',name,
+            s.rate.value!==null?timeState+' · '+state:s.rate.note);
+          Object.assign(matrix.vd.at(-1),{n:s.n,cobertura:s.coverage.pct,cobertura_inicio:s.rate.c1,cobertura_fin:s.rate.c2});
+        }
       }
     }
     for (const [k,[dimension,label,unit,method,missing]] of Object.entries(pending)) {
       const matches=evidence.filter(e=>e.id==='VI-I'+k);
-      if (matches.length) for (const e of matches)
-        add('vi','I'+k,dimension,label,e.result,e.unit,e.method,e.origin,e.state);
+      if (matches.length) for (const e of matches) {
+        add('vi','I'+k,dimension,e.label||label,e.result,e.unit,e.method,e.origin,e.state);
+        matrix.vi.at(-1).details=e.details||[];
+      }
       else add('vi','I'+k,dimension,label,null,unit,method,'Pendiente de validación física',missing);
     }
-    add('vi','I2','D1','Repetibilidad instrumental',null,'unidad del sensor',
-      'Desviación muestral de medidas repetidas sobre el mismo patrón, bajo condiciones controladas.',
-      'Ensayo instrumental','Pendiente de validación física');
-    const frequency=recorded.count>1?(recorded.count-1)*1000/(recorded.last-recorded.first):null;
-    add('vi','I8','D4','Cadencia observada de registros',frequency,'Hz','Número de intervalos entre registros recibidos dividido por el tiempo entre sus marcas de adquisición. Incluye huecos.',
+    const frequency=recorded.last>recorded.first?(acquired.length-1)*1000/(recorded.last-recorded.first):null;
+    add('vi','I8','D4','Frecuencia observada de registro en ThingSpeak',frequency,'Hz','Número de intervalos entre registros recibidos dividido por el tiempo entre sus marcas de adquisición. Incluye intervenciones y huecos.',
       'Marcas de adquisición',recorded.complete?'Completo':'Incompleto');
     for (const [label,seconds,method] of [
       ['Adquisición de sensores',nominal.adquisicion ?? 2,'Periodo configurado para adquirir las lecturas. La cadencia efectiva requiere medición interna.'],
       ['Actualización de la HMI (OLED)',nominal.refresco_OLED ?? .5,'Periodo de refresco configurado de la pantalla. La cadencia efectiva requiere medir sus actualizaciones.'],
-      ['Generación de registros',step/1000,'Periodo configurado para generar registros destinados al almacenamiento y transmisión.'],
+      ['Frecuencia nominal de registro',step/1000,'Periodo configurado para generar registros destinados al almacenamiento y transmisión.'],
       ['Publicación web',nominal.actualizacion_web_programada ?? 900,'Intervalo programado entre ejecuciones. La frecuencia efectiva requiere observar varias publicaciones.'],
     ]) {
       add('vi','I8','D4',label,1/seconds,'Hz',method,'Configuración del sistema',
         label==='Publicación web'?'Programada':'Nominal');
     }
     for (const group of ['vd','vi']) matrix[group].sort((a,b)=>Number(a.id.slice(1))-Number(b.id.slice(1)));
-    return {matrix,periods,phases,recorded,relation:relation(window,start,end,step,phases)};
+    return {matrix,periods,phases,recorded,tally,relation:relation(window,start,end,step,phases)};
   }
   function elapsed(rows,trial,plannedEnd,now,step) {
     if (!trial || !Number.isFinite(trial[0]) || !Number.isFinite(trial[1]) || !Number.isFinite(now)) return null;
@@ -315,6 +353,6 @@ const Investigacion = (() => {
     return from<to?[from,to]:null;
   }
   const within = (key,value) => variables.find(v=>v[0]===key)[3](value);
-  return {analyze,coverage,descriptive,elapsed,interval,windows,intersection,includesOrigin,rate,regression,within};
+  return {analyze,coverage,descriptive,elapsed,interval,windows,intersection,includesOrigin,rate,regression,within,identity,unique,intervention,tally};
 })();
 if (typeof module !== 'undefined') module.exports=Investigacion;

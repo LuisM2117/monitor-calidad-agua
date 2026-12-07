@@ -17,6 +17,24 @@ from termo import reconstruir
 LIMA = timezone(timedelta(hours=-5), 'Peru UTC-5')
 FIELDS = [(1,'pH','pH','PH'), (2,'ORP','mV','ORP'), (3,'Turbidez','NTU','TURB'), (4,'Temperatura','°C','TEMP')]
 
+
+def corte_tesis(rows, channel, start, end):
+    """Reproduce el corte citado sin sustituir el historial recuperado después."""
+    config = json.loads(Path(__file__).with_name('e02_tesis.json').read_text(encoding='utf-8'))
+    if channel != config['channel']:
+        return None
+    left, right = map(parse_time,(config['start'],config['end']))
+    selected = [r for r in rows if (r['ensayo'],r['reservorio'])==(config['trial'],config['reservoir'])
+                and left<=r['_t']<right and type(r['entry_id']) is int
+                and any(a<=r['entry_id']<=b for a,b in config['entry_ranges'])]
+    if not selected:
+        return None
+    complete = start<=left and end>=right and len(selected)==sum(b-a+1 for a,b in config['entry_ranges'])
+    retrospective = []
+    if complete:
+        retrospective,_ = reconstruir(selected,parse_time,inicio=int(left.timestamp()))
+    return {**config,'complete':complete,'retrospective':retrospective}
+
 def parse_time(s, naive_tz=LIMA):
     stamp = s.strip()
     if stamp.endswith(' UTC'):
@@ -201,6 +219,7 @@ def analyze(feeds, start, end, interval, output, channel, trial=None, demo=False
                                and e02['start']<=r['_t']<e02['end']),parse_time,inicio=int(e02['start'].timestamp()))
     if retro:
         csvout(output/'sim_termo_retro.csv',list(retro[0]),retro)
+    thesis = corte_tesis(rows,str(channel),start,end)
     if public:
         # Conserva los grupos sin exponer identificadores o texto libre de la estación.
         for field, prefix in [('ensayo','E'), ('reservorio','R')]:
@@ -264,6 +283,8 @@ def analyze(feeds, start, end, interval, output, channel, trial=None, demo=False
     )
     dashboard['mediciones'] = [{k:r[k] for k in cols if k!='status'} for r in rows]
     dashboard['sim_termo_retro'] = retro
+    if thesis:
+        dashboard['corte_tesis'] = thesis
     dashboard['ensayos_configurados'] = [
         {**item,'start':item['start'].astimezone(LIMA).isoformat(),
          'end':item['end'].astimezone(LIMA).isoformat(),

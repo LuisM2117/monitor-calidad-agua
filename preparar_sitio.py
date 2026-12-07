@@ -54,9 +54,9 @@ def load_evidence(path):
         output=[]
         for item in items:
             result=item['result']
-            if (item['id'] not in {f'VI-I{i}' for i in (1,3,4,5,6,7)} or
+            if (item['id'] not in {f'VI-I{i}' for i in range(1,9)} or
                 item['origin'] not in ('REAL','SIM','TEORICO','AUTOMATIZADA') or
-                type(result) not in (str,float,int) or
+                type(result) not in (str,float,int,type(None)) or
                 len(str(result))>80 or
                 any(not isinstance(item[k],str) or not 0<len(item[k])<=160 for k in ('method','state','unit'))):
                 raise ValueError()
@@ -64,7 +64,11 @@ def load_evidence(path):
                 'channel' in item and not canal_valido(item['channel']) or
                 'trial' in item and not re.fullmatch(r'[A-Z0-9_-]{1,11}',item['trial'])):
                 raise ValueError()
-            output.append({k:item[k] for k in ('id','result','origin','method','state','unit','channel','trial') if k in item})
+            if ('label' in item and (not isinstance(item['label'],str) or not 0<len(item['label'])<=130)
+                or 'details' in item and (not isinstance(item['details'],list) or len(item['details'])>12 or
+                        any(not isinstance(detail,str) or not 0<len(detail)<=200 for detail in item['details']))):
+                raise ValueError()
+            output.append({k:item[k] for k in ('id','result','origin','method','state','unit','channel','trial','label','details') if k in item})
         return output
     except (OSError,TypeError,ValueError,KeyError):
         raise ValueError('Archivo de evidencia inválido. Revisa indicador, resultado y procedencia.') from None

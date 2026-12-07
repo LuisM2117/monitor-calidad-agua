@@ -100,6 +100,16 @@ def verify(folder):
                 check(point[field]==sample[field],'Identidad térmica retrospectiva incorrecta.')
             for field,value in point.items():
                 check(row[field]==('' if value is None else str(value)),'Simulación retrospectiva distinta en CSV y JSON.')
+    if (thesis := data.get('corte_tesis')) and thesis['complete']:
+        left,right = map(datetime.fromisoformat,(thesis['start'],thesis['end']))
+        originals = [r for r in data['mediciones'] if (r['channel_id'],r['ensayo'],r['reservorio'])==
+                     (thesis['channel'],thesis['trial'],thesis['reservoir'])
+                     and left<=datetime.fromisoformat(r['fecha_peru'])<right
+                     and any(a<=r['entry_id']<=b for a,b in thesis['entry_ranges'])]
+        fields = ('channel_id','entry_id','fecha_peru')
+        identities = lambda series: [tuple(r[k] for k in fields) for r in series]
+        check(identities(originals)==identities(thesis['retrospective']),
+              'El corte de tesis no coincide con los registros originales y su reconstrucción.')
     return data
 
 

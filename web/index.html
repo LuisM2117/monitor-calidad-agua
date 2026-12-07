@@ -33,7 +33,9 @@
     <section id="graficas" hidden>
       <form id="filter" class="panel controls"><label>Inicio · Perú<input type="datetime-local" id="from" step="1" required></label><label>Fin exclusivo · Perú<input type="datetime-local" id="to" step="1" required></label><button class="primary">Aplicar intervalo</button>
       <div class="quick" id="quick" aria-label="Periodos hasta el final de la consulta"></div>
-      <label>Continuidad de las gráficas<select id="continuity"><option value="real" selected>Continuidad real</option><option value="connected">Línea conectada</option></select></label></form>
+      <label>Continuidad de las gráficas<select id="continuity"><option value="real" selected>Continuidad real</option><option value="connected">Línea conectada</option></select></label>
+      <label id="interventions-label" hidden><input type="checkbox" id="show-interventions" checked> Mostrar intervenciones</label></form>
+      <small id="interventions-note" hidden>Las franjas sombreadas indican pruebas de profundidad, comprobación de pH o estabilización excluidas de los indicadores.</small>
       <p id="gap-note" hidden>Los tramos grises discontinuos unen lecturas válidas de la misma procedencia y solo indican que faltan mediciones válidas entre sus extremos.</p>
       <p id="range-status" role="status"></p><div class="charts" id="charts"></div>
     </section>
@@ -44,29 +46,35 @@
         <button type="button" role="tab" id="research-tab-stats" aria-controls="research-panel-stats" aria-selected="false" tabindex="-1" data-research-tab="stats">Estadísticos descriptivos</button>
       </div>
       <form class="panel controls" id="research-filter">
-        <label>Periodo<select id="research-kind"><option value="trial">Todo el ensayo transcurrido</option><option value="hour">Intervalos de 1 h desde el inicio</option><option value="six">Intervalos de 6 h desde el inicio</option><option value="shift">Franjas horarias de Perú</option><option value="cycle">Ciclos de 24 h desde el inicio</option><option value="custom">Intervalo personalizado</option></select></label>
+        <label>Periodo<select id="research-kind"><option value="trial">Todo el ensayo transcurrido</option><option value="hour">Intervalos de 1 h desde el inicio</option><option value="shift">Franjas de 6 h de Perú</option><option value="cycle">Ciclos de 24 h desde el inicio</option><option value="custom">Intervalo personalizado</option></select></label>
+        <label id="research-base-label" hidden>Datos<select id="research-base"><option value="thesis">Corte verificado de la tesis</option><option value="live">Historial actualizado</option></select></label>
         <label id="research-slot-label" hidden>Intervalo (Perú)<select id="research-slot"></select></label>
         <label id="research-anchor-label" hidden>Inicio (Perú)<input type="datetime-local" id="research-anchor" step="1"></label>
         <label id="research-end-label" hidden>Fin exclusivo (Perú)<input type="datetime-local" id="research-end" step="1"></label>
         <button class="primary">Evaluar intervalo</button>
         <button type="button" id="research-csv">Exportar indicadores CSV</button>
-        <button type="button" id="research-data">Exportar mediciones del intervalo</button>
+        <button type="button" id="research-original">Exportar mediciones originales</button>
+        <button type="button" id="research-data">Exportar mediciones elegibles</button>
         <button type="button" id="research-charts">Ver en gráficas</button>
       </form>
       <div id="research-progress" class="facts" hidden></div>
-      <small id="research-progress-note" hidden>La cobertura estima el tiempo con registros disponibles desde el inicio hasta el corte. Incluye huecos y posibles demoras de publicación.</small>
+      <small id="research-progress-note" hidden>Disponibilidad: registros únicos recibidos sobre los esperados. Cobertura de análisis: registros elegibles sobre los esperados.</small>
       <p id="research-period" role="status"></p>
       <section class="panel" role="tabpanel" id="research-panel-vd" aria-labelledby="research-tab-vd">
         <div class="panel-head"><h2>Calidad del agua</h2><label>Dimensión<select id="research-dimension-vd"><option value="D1">D1 · Parámetros fisicoquímicos</option><option value="D2">D2 · Variación durante el almacenamiento</option></select></label></div>
-        <p><label>Procedencia de ORP y turbidez <select id="research-origin"><option value="thermal">SIM_TERMO</option><option value="historic">SIM histórica</option><option value="compare">Comparación entre ambas</option></select></label></p>
+        <p><label>Procedencia de ORP y turbidez <select id="research-origin"><option value="retro">SIM_TERMO retrospectiva</option><option value="esp">SIM_TERMO del ESP32</option><option value="historic">SIM histórica</option><option value="compare">Comparar procedencias</option></select></label></p>
         <details class="research-method" id="research-reference"><summary>Referencias de evaluación</summary>
-          <p>pH 6,5–8,5 y turbidez ≤5 UNT son límites del Anexo II para agua de consumo humano. ORP ≥650 mV es una referencia operacional y 25 °C es el umbral de vigilancia térmica. Las simulaciones se presentan por separado y la potabilidad requiere una evaluación sanitaria.</p>
+          <p>pH 6,5–8,5 y turbidez ≤5 UNT son límites del Anexo II para agua de consumo humano. ORP ≥650 mV es una referencia operacional y temperatura ≤25 °C es el criterio de vigilancia térmica. Las simulaciones se presentan por separado y la potabilidad requiere una evaluación sanitaria.</p>
           <p><a href="https://www.digesa.minsa.gob.pe/NormasLegales/Normas/26.09.2010-%20D.S.%20N%20031-2010-SA.pdf#page=28" rel="noreferrer">Reglamento peruano D. S. 031-2010-SA, Anexo II</a></p>
         </details>
         <div class="research-grid" id="research-vd"></div>
         <div id="research-d2-section" hidden>
           <details class="research-method"><summary>Variación y cobertura por parámetro</summary><p>La amplitud mide la diferencia entre máximo y mínimo. El cambio neto compara el último valor con el primero. Las tasas por extremos usan ventanas de cinco minutos.</p><div class="research-grid" id="research-d2"></div></details>
-          <details class="research-method" open><summary>Resultados por intervalos consecutivos</summary><p>Las tasas requieren al menos dos marcas y 50 % de cobertura en cada extremo de cinco minutos. Una tasa de un tramo parcial se refiere al tiempo efectivamente analizado.</p><button type="button" id="research-interval-csv">Exportar intervalos CSV</button><div class="scroll" id="research-intervals"></div></details>
+          <details class="research-method" open><summary>Resultados por intervalos consecutivos</summary><p>En E02 las tasas usan los primeros y últimos cinco minutos de lecturas válidas del intervalo, con un mínimo de ocho marcas en cada extremo. La cobertura se calcula sobre el intervalo efectivo.</p>
+            <div class="controls"><label>Tabla<select id="research-table-kind"><option value="shift">Todas las franjas de 6 h</option><option value="cycle">Todos los ciclos de 24 h</option><option value="hour">Todas las horas</option></select></label><button type="button" id="research-interval-csv">Exportar tabla CSV</button></div>
+            <div class="scroll" id="research-intervals"></div>
+          </details>
+          <details class="research-method" id="research-daily"><summary>Comparación de ciclos diarios</summary><div class="charts" id="research-daily-charts"></div></details>
           <details class="research-method"><summary>Calentamiento y enfriamiento observados</summary><div class="research-grid" id="research-thermal"></div></details>
         </div>
       </section>
