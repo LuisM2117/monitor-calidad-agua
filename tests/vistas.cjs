@@ -46,3 +46,32 @@ test('agrupa cada procedencia por separado con extremos, límites PET y huecos',
   assert.equal(aggregate(records,start,end,0,'media',min).length,0);
   assert.equal(records[0].value,9);
 });
+
+test('el HTML ofrece recargar si el arranque no llega o los datos fallan',()=>{
+  const {readFileSync}=require('node:fs');
+  const {runInNewContext}=require('node:vm');
+  const html=readFileSync(require('node:path').join(__dirname,'../web/index.html'),'utf8');
+  const script=html.match(/<script>([\s\S]*?)<\/script>/)[1];
+  const boot=()=>{
+    const window=new EventTarget(),document=new EventTarget();
+    const message={hidden:false,textContent:'Cargando mediciones…'},button={hidden:true};
+    document.getElementById=id=>id==='message'?message:button;
+    let next;
+    const location={href:'https://example.com/?canal=3592424',replace:url=>{next=url;}};
+    runInNewContext(script,{window,document,URL,Date,location});
+    return {window,document,message,button,retry:()=>{button.onclick();return next;}};
+  };
+  const missing=boot();
+  missing.document.dispatchEvent(new Event('DOMContentLoaded'));
+  assert.match(missing.message.textContent,/no pudo iniciarse/);
+  assert.equal(missing.button.hidden,false);
+  assert.equal(missing.retry().searchParams.get('canal'),'3592424');
+  assert(missing.retry().searchParams.has('ui'));
+  const ready=boot();
+  ready.window.dispatchEvent(new Event('dashboard:started'));
+  ready.document.dispatchEvent(new Event('DOMContentLoaded'));
+  assert.equal(ready.button.hidden,true);
+  ready.window.dispatchEvent(new CustomEvent('dashboard:failed',{detail:'No se pudieron cargar las mediciones.'}));
+  assert.match(ready.message.textContent,/mediciones/);
+  assert.equal(ready.button.hidden,false);
+});

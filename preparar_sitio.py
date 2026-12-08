@@ -1,11 +1,11 @@
 """Construye una carpeta estática verificada a partir de una descarga o un CSV histórico."""
 import argparse
+from hashlib import sha256
 import ipaddress
 import json
 import math
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -19,6 +19,42 @@ from ensayos import cargar as cargar_ensayos
 from verificar import fetch_latest, verify, verify_latest
 
 ROOT = Path(__file__).resolve().parent
+WEB_ASSETS = ('estilo.css','plotly.min.js','investigacion.js','vistas.js','app.js')
+
+
+def build_assets(staging, source):
+    """Vincula cada documento con las versiones exactas de sus recursos."""
+    index = (source/'index.html').read_text(encoding='utf-8')
+    assets = staging/'assets'
+    assets.mkdir()
+    for name in WEB_ASSETS:
+        content = (get_plotlyjs().encode('utf-8') if name=='plotly.min.js' else (source/name).read_bytes())
+        stem, suffix = name.rsplit('.',1)
+        filename = f'{stem}.{sha256(content).hexdigest()[:16]}.{suffix}'
+        tag = f'"{name}"'
+        if index.count(tag)!=1:
+            raise ValueError(f'La referencia a {name} debe aparecer una sola vez en el documento.')
+        index = index.replace(tag,f'"assets/{filename}"')
+        (assets/filename).write_bytes(content)
+    (staging/'index.html').write_text(index,encoding='utf-8')
+    revision = sha256(index.encode('utf-8')).hexdigest()[:16]
+    # El HTML previo al versionado aún puede pedir app.js desde una caché antigua.
+    (staging/'app.js').write_text(f"""(() => {{
+  const url = new URL(location.href);
+  if (url.searchParams.get('ui') !== '{revision}') {{
+    url.searchParams.set('ui', '{revision}');
+    location.replace(url);
+  }} else {{
+    const message = document.getElementById('message');
+    message.replaceChildren('La página guardada necesita actualizarse. ');
+    const retry = document.createElement('a');
+    url.searchParams.set('ui', Date.now().toString(36));
+    retry.href = url;
+    retry.textContent = 'Abrir la versión actual';
+    message.append(retry);
+  }}
+}})();
+""",encoding='utf-8')
 
 
 def revisar_contenido(content, label, private=()):
@@ -159,9 +195,7 @@ def build():
         evidence_file = args.evidence_file or (ROOT/'evidencia_investigacion.json' if
                                                (ROOT/'evidencia_investigacion.json').is_file() else None)
         (staging/'evidencia.json').write_text(json.dumps(load_evidence(evidence_file),ensure_ascii=False),encoding='utf-8')
-        for name in ('index.html','estilo.css','app.js','investigacion.js','vistas.js'):
-            shutil.copyfile(ROOT/'web'/name,staging/name)
-        (staging/'plotly.min.js').write_text(get_plotlyjs(),encoding='utf-8')
+        build_assets(staging,ROOT/'web')
         revisar_publicacion((p for p in staging.rglob('*') if p.is_file()),private)
         staging.rename(destination)
     print(f'Sitio verificado ({total} mensajes).')

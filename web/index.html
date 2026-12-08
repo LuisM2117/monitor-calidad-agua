@@ -5,6 +5,35 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0d3544">
   <title>Observatorio del agua · UNI</title>
+  <script>
+    (() => {
+      let failure, started = false;
+      const unavailable = 'El dashboard no pudo iniciarse. Vuelve a cargar la página para obtener la versión actual.';
+      function showFailure(message) {
+        failure = message;
+        const status = document.getElementById('message');
+        if (!status) return;
+        status.textContent = message;
+        status.hidden = false;
+        document.getElementById('reload-dashboard').hidden = false;
+      }
+      window.addEventListener('dashboard:started', () => { started = true; }, {once:true});
+      window.addEventListener('dashboard:failed', event => showFailure(event.detail || unavailable));
+      window.addEventListener('error', event => {
+        if (event instanceof ErrorEvent || event.target instanceof HTMLScriptElement) showFailure(unavailable);
+      }, true);
+      window.addEventListener('unhandledrejection', () => showFailure(unavailable));
+      document.addEventListener('DOMContentLoaded', () => {
+        document.getElementById('reload-dashboard').onclick = () => {
+          const url = new URL(location.href);
+          url.searchParams.set('ui', Date.now().toString(36));
+          location.replace(url);
+        };
+        if (failure) showFailure(failure);
+        else if (!started) showFailure(unavailable);
+      });
+    })();
+  </script>
   <link rel="stylesheet" href="estilo.css">
   <script defer src="plotly.min.js"></script>
   <script defer src="investigacion.js"></script>
@@ -28,6 +57,8 @@
       <a id="manage-trials" hidden rel="noreferrer">Gestionar ensayos</a>
     </div></div>
     <p role="status" id="message">Cargando mediciones…</p>
+    <button type="button" id="reload-dashboard" hidden>Volver a cargar el dashboard</button>
+    <noscript><p>Activa JavaScript para consultar las mediciones del dashboard.</p></noscript>
     <section id="resumen" aria-label="Resumen general">
       <div class="cards" id="cards"></div>
       <article class="panel"><div class="panel-head"><div><p class="eyebrow">SERIE TEMPORAL</p><h2>Evolución del pH</h2></div><button id="see-all">Ver cuatro gráficas</button></div><div id="overview-plot" class="plot"></div></article>

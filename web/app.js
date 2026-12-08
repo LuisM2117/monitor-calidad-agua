@@ -36,9 +36,25 @@ const references={
   Temperatura:[[25,'Umbral de vigilancia térmica']],
 };
 let evidence = [];
-let bounds, pendingData, checking=false, version;
+let bounds, pendingData, checking=false, version, publishedAt=null;
 let currentChannel = {path:'datos',available:true};
 const plots = new Map();
+
+function reportFailure(message,error) {
+  console.error(message,error);
+  window.dispatchEvent(new CustomEvent('dashboard:failed',{detail:message}));
+}
+
+function clearStatus() {
+  $('message').hidden=true;
+  $('reload-dashboard').hidden=true;
+}
+
+async function readJson(path, timeout=20000) {
+  const response=await fetch(path,{cache:'no-cache',signal:AbortSignal.timeout(timeout)});
+  if (!response.ok) throw new Error('HTTP '+response.status+' en '+path);
+  return {response,payload:await response.json()};
+}
 
 function el(tag, text, cls) {
   const node = document.createElement(tag);
@@ -598,7 +614,7 @@ function openTab(name) {
     if(shown){ b.setAttribute('aria-current','page'); $('title').textContent=b.textContent; }
     else b.removeAttribute('aria-current');
   });
-  if(pendingData && (name==='resumen' || name==='estado')){ applyData(pendingData); return; }
+  if(pendingData && (name==='resumen' || name==='estado')){ applyPending(); return; }
   if(data) ({resumen:renderOverview,graficas:renderCharts,indicadores:renderResearch,historial:renderHistory,estado:renderSystem})[name]();
 }
 function viewQuality() {
@@ -643,9 +659,8 @@ function editPeriod(period) {
   $('period-dialog').showModal();
 }
 
-function applyData(payload) {
+function applyData(payload,nextVersion) {
   const previous=currentView()?.key;
-  pendingData=null;
   data=payload;
   retroById=new Map((payload.sim_termo_retro||[]).map(r=>[Investigacion.identity(r),r]));
   for (const item of payload.sim_termo_extension||[])
@@ -655,8 +670,22 @@ function applyData(payload) {
   $('source').textContent=(data.modo==='ARCHIVO_LOCAL'?'ARCHIVO LOCAL':data.modo==='PRUEBA_SINTETICA'?'PRUEBA SINTÉTICA':'THINGSPEAK')+'  /  CANAL '+data.canal;
   document.querySelector('.station').lastChild.textContent=' Canal '+data.canal;
   $('updated').textContent='Análisis exitoso · '+dateLabel(data.generado_peru)+' (Perú)';
-  $('message').hidden=true;
+  clearStatus();
   populateViews(previous);
+  publishedAt=Date.parse(payload.generado_peru);
+  version=nextVersion;
+  pendingData=null;
+}
+
+function applyPending() {
+  const {payload,marker}=pendingData;
+  if ($('detail').open) $('detail').close();
+  try {
+    applyData(payload,marker);
+  } catch (error) {
+    pendingData=null; // El siguiente intento debe volver a pedir esta publicación.
+    reportFailure('La actualización no se pudo mostrar. Vuelve a cargar el dashboard.',error);
+  }
 }
 function init() {
   $('group').onchange=()=>{
@@ -779,9 +808,7 @@ function updateDownloads() {
 
 async function loadChannels() {
   try {
-    const response = await fetch('canales.json',{cache:'no-cache'});
-    if(!response.ok) return;
-    const manifest = await response.json();
+    const {payload:manifest}=await readJson('canales.json',6000);
     const channels = manifest.channels.filter(channel=>
       /^[1-9][0-9]{0,9}$/.test(channel.id) &&
       (channel.path==='datos' || channel.path==='datos/canales/'+channel.id));
@@ -819,47 +846,60 @@ async function loadChannels() {
 }
 
 async function checkPublication() {
-  if(checking || document.hidden) return;
+  if(checking || (publishedAt!==null && document.hidden)) return;
   checking=true;
   try {
-    const path=currentChannel.path+'/resumen_dashboard.json'+(data?'?v='+Math.floor(Date.now()/60000):'');
+    const path=currentChannel.path+'/resumen_dashboard.json?v='+Math.floor(Date.now()/60000);
     const marker=response=>response.headers.get('etag') || response.headers.get('last-modified');
-    if(version && data){
-      const head=await fetch(path,{method:'HEAD',cache:'no-cache'});
-      if(head.ok && marker(head)===version){
-        if(!pendingData) $('message').hidden=true;
-        return;
-      }
+    if(version || pendingData?.marker){
+      const head=await fetch(path,{method:'HEAD',cache:'no-cache',signal:AbortSignal.timeout(5000)}).catch(()=>null);
+      if(head?.ok && marker(head) && marker(head)===(pendingData?.marker||version)) return;
     }
-    const response=await fetch(path,{cache:'no-cache'});
-    if(!response.ok) throw Error();
-    const next=await response.json();
-    if(currentChannel.id && String(next.canal)!==currentChannel.id) throw Error();
-    if(!next.registros || !next.calidad?.length || !next.mediciones?.length) throw Error();
-    version=marker(response);
-    if(data && Date.parse(next.generado_peru)<=Date.parse(data.generado_peru)) return;
-    if(!data || active==='resumen' || active==='estado'){
-      applyData(next);
+    const {response,payload:next}=await readJson(path);
+    if(!next || (currentChannel.id && String(next.canal)!==currentChannel.id))
+      throw new Error('El canal del archivo no coincide con la página.');
+    const times=[next.consulta_inicio,next.consulta_fin_exclusivo,next.generado_peru].map(Date.parse);
+    if(!next.registros || !Array.isArray(next.calidad) || !next.calidad.length ||
+        !Array.isArray(next.mediciones) || !next.mediciones.length || !times.every(Number.isFinite) || times[0]>=times[1])
+      throw new Error('El archivo de mediciones está incompleto.');
+    if((publishedAt!==null && times[2]<=publishedAt) ||
+        (pendingData && times[2]<=Date.parse(pendingData.payload.generado_peru))) return;
+    if(publishedAt===null || active==='resumen' || active==='estado'){
+      applyData(next,marker(response));
     } else {
-      pendingData=next;
+      pendingData={payload:next,marker:marker(response)};
+      $('reload-dashboard').hidden=true;
       $('message').replaceChildren('Nueva publicación · '+dateLabel(next.generado_peru)+' (Perú) ',
-        button('Ver datos actualizados',()=>{ if($('detail').open) $('detail').close(); applyData(pendingData); }));
+        button('Ver datos actualizados',applyPending));
       $('message').hidden=false;
     }
-  } catch {
-    $('message').hidden=false;
-    $('message').textContent=data?'Se muestra el último análisis disponible. Se volverá a comprobar la publicación.':'No se pudo abrir el análisis. Comprueba la conexión con el sitio.';
-    if(pendingData) $('message').append(button('Ver datos actualizados',()=>{if($('detail').open) $('detail').close(); applyData(pendingData);}));
+  } catch (error) {
+    reportFailure(publishedAt===null?'No se pudieron cargar las mediciones. Puedes volver a cargar el dashboard.':
+      'No se pudo actualizar la publicación. Puedes volver a cargar el dashboard.',error);
+    if(pendingData) $('message').append(' ',button('Ver datos actualizados',applyPending));
   } finally { checking=false; }
 }
-init();
-loadChannels().then(()=>{
-  checkPublication();
-  setInterval(checkPublication,60000);
-  document.addEventListener('visibilitychange',()=>{ if(!document.hidden) checkPublication(); });
-});
-fetch('evidencia.json',{cache:'no-cache'}).then(response=>response.ok?response.json():[]).then(items=>{
-  if (Array.isArray(items)) evidence=items;
-  if (data && active==='indicadores') renderResearch();
-  if (data && active==='estado') renderInstrument();
-}).catch(()=>{});
+
+function startDashboard() {
+  try {
+    if (typeof Plotly==='undefined' || typeof Plotly.react!=='function' ||
+        typeof Investigacion==='undefined' || typeof Vistas==='undefined')
+      throw new Error('Falta una dependencia de la interfaz.');
+    init();
+    window.dispatchEvent(new Event('dashboard:started'));
+  } catch(error) {
+    reportFailure('El dashboard no pudo iniciarse. Vuelve a cargar la página para obtener la versión actual.',error);
+    return;
+  }
+  loadChannels().then(()=>{
+    checkPublication();
+    setInterval(checkPublication,60000);
+    document.addEventListener('visibilitychange',()=>{ if(!document.hidden) checkPublication(); });
+  });
+  readJson('evidencia.json',6000).then(({payload:items})=>{
+    if (Array.isArray(items)) evidence=items;
+    if (data && active==='indicadores') renderResearch();
+    if (data && active==='estado') renderInstrument();
+  }).catch(error=>console.warn('No se pudo cargar la evidencia instrumental.',error));
+}
+startDashboard();

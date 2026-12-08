@@ -1,4 +1,5 @@
 import json
+from hashlib import sha256
 import os
 from pathlib import Path
 import sys
@@ -10,10 +11,37 @@ from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from analizar import analyze, parse_time, read_archive
 from canales import parse_catalog
-from preparar_sitio import build_live, revisar_publicacion
+from preparar_sitio import WEB_ASSETS, build_assets, build_live, revisar_publicacion
 
 
 class CanalesTest(unittest.TestCase):
+    def test_publicacion_referencia_hashes_reproducibles_y_migra_html_anterior(self):
+        with tempfile.TemporaryDirectory() as folder, patch('preparar_sitio.get_plotlyjs',return_value='/* Plotly */'):
+            root = Path(folder)
+            source = root/'web'
+            source.mkdir()
+            (source/'index.html').write_text(' '.join(f'"{name}"' for name in WEB_ASSETS),encoding='utf-8')
+            for name in WEB_ASSETS:
+                (source/name).write_text(name,encoding='utf-8')
+            renders = []
+            for name in ['v1','v1-repeat','v2']:
+                if name=='v2':
+                    (source/'app.js').write_text('interfaz nueva',encoding='utf-8')
+                target = root/name
+                target.mkdir()
+                build_assets(target,source)
+                html = (target/'index.html').read_text(encoding='utf-8')
+                paths = {p.name for p in (target/'assets').iterdir()}
+                self.assertEqual(len(paths),len(WEB_ASSETS))
+                for p in paths:
+                    self.assertIn(f'"assets/{p}"',html)
+                    self.assertIn(sha256((target/'assets'/p).read_bytes()).hexdigest()[:16],p)
+                self.assertIn('location.replace(url)',(target/'app.js').read_text(encoding='utf-8'))
+                renders.append(paths)
+            self.assertEqual(renders[0],renders[1])
+            self.assertEqual(len(renders[1]^renders[2]),2)
+            self.assertTrue(all(name.startswith('app.') for name in renders[1]^renders[2]))
+
     def test_publicacion_con_ids_repetidos_y_canal_vacio(self):
         keys = {'3592424':'A'*16,'3600001':'B'*16,'3600002':'C'*16}
         args = SimpleNamespace(start=None,end='2026-12-04 12:00:00',hours=None,verify_latest=True)
