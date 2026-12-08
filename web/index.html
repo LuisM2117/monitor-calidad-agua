@@ -61,14 +61,15 @@
     <noscript><p>Activa JavaScript para consultar las mediciones del dashboard.</p></noscript>
     <section id="resumen" aria-label="Resumen general">
       <div class="cards" id="cards"></div>
-      <article class="panel"><div class="panel-head"><div><p class="eyebrow">SERIE TEMPORAL</p><h2>Evolución del pH</h2></div><button id="see-all">Ver cuatro gráficas</button></div><div id="overview-plot" class="plot"></div></article>
+      <article class="panel"><div class="panel-head"><h2>pH</h2><button id="see-all">Ver cuatro gráficas</button></div><div id="overview-plot" class="plot"></div></article>
       <div class="facts" id="facts"></div>
     </section>
     <section id="graficas" hidden>
       <form id="filter" class="panel controls"><label>Inicio · Perú<input type="datetime-local" id="from" step="1" required></label><label>Fin exclusivo · Perú<input type="datetime-local" id="to" step="1" required></label><button class="primary">Aplicar intervalo</button>
       <div class="quick" id="quick" aria-label="Periodos hasta el final de la consulta"></div>
       <label>TimeScale<select id="timescale"><option value="0">Registros originales</option><option value="1">1 minuto</option><option value="5">5 minutos</option><option value="15">15 minutos</option><option value="30">30 minutos</option><option value="60">1 hora</option><option value="360">6 horas</option><option value="1440">24 horas</option></select></label>
-      <label>Resumen<select id="chart-method" disabled><option value="media">Media</option><option value="mediana">Mediana</option><option value="maximo">Máximo</option><option value="minimo">Mínimo</option><option value="banda">Media y banda mín.–máx.</option></select></label>
+      <label title="Resume las lecturas de cada bloque de TimeScale. Solo cambia la gráfica y su CSV agrupado.">Agrupación estadística<select id="chart-method" aria-describedby="chart-method-help" disabled><option value="media">Media</option><option value="mediana">Mediana</option><option value="maximo">Máximo</option><option value="minimo">Mínimo</option><option value="banda">Media y banda mín.–máx.</option></select></label>
+      <span id="chart-method-help" hidden>Resume cada bloque de TimeScale. Los indicadores siguen usando las lecturas originales.</span>
       <label>Estilo<select id="chart-style"><option value="lines+markers">Líneas</option><option value="markers">Puntos</option></select></label>
       <label id="interventions-label" hidden><input type="checkbox" id="show-interventions" checked> Mostrar intervenciones</label></form>
       <small id="interventions-note" hidden>Las franjas sombreadas indican las intervenciones documentadas y sus periodos de estabilización.</small>
@@ -98,7 +99,7 @@
       <p id="research-period" role="status"></p>
       <section class="panel" role="tabpanel" id="research-panel-vd" aria-labelledby="research-tab-vd">
         <div class="panel-head"><h2>Calidad del agua</h2><label>Dimensión<select id="research-dimension-vd"><option value="D1">D1 · Parámetros fisicoquímicos</option><option value="D2">D2 · Variación durante el almacenamiento</option></select></label></div>
-        <p><label>Procedencia de ORP y turbidez <select id="research-origin"><option value="retro">SIM_TERMO retrospectiva</option><option value="esp">SIM_TERMO del ESP32</option><option value="historic">SIM histórica</option><option value="compare">Comparar procedencias</option></select></label></p>
+        <p><label>Procedencia de ORP y turbidez <select id="research-origin"><option value="retro">Simulado · retrospectiva</option><option value="esp">Simulado · ESP32</option><option value="thermal">Mostrar ambas procedencias por separado</option></select></label></p>
         <details class="research-method" id="research-reference"><summary>Referencias de evaluación</summary>
           <p>pH 6,5–8,5 y turbidez ≤5 UNT son límites del Anexo II para agua de consumo humano. ORP ≥650 mV es una referencia operacional y temperatura ≤25 °C es el criterio de vigilancia térmica. Las simulaciones se presentan por separado y la potabilidad requiere una evaluación sanitaria.</p>
           <p><a href="https://www.digesa.minsa.gob.pe/NormasLegales/Normas/26.09.2010-%20D.S.%20N%20031-2010-SA.pdf#page=28" rel="noreferrer">Reglamento peruano D. S. 031-2010-SA, Anexo II</a></p>

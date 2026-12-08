@@ -98,7 +98,10 @@ const Investigacion = (() => {
   }
   const simulatedField = key => key==='ORP' || key==='Turbidez';
   function includesOrigin(key,origin,mode) {
-    if (!simulatedField(key) || mode==='compare' || !mode || origin==='REAL') return true;
+    const thermalMode=['retro','esp','thermal'].includes(mode);
+    if (!simulatedField(key)) return !thermalMode || origin==='REAL';
+    if (mode==='compare' || !mode) return true;
+    if (origin==='REAL') return !thermalMode;
     if (mode==='retro') return origin==='SIM_TERMO_RETRO' || origin==='SIM_TERMO_RETRO_EXT';
     if (mode==='esp') return origin==='SIM_TERMO_ESP32';
     const thermal=origin==='SIM_TERMO_RETRO' || origin==='SIM_TERMO_RETRO_EXT' || origin==='SIM_TERMO_ESP32';

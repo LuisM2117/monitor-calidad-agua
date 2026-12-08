@@ -12,9 +12,11 @@ const dateLabel = iso => iso ? wall(iso).replace('T',' ') : '—';
 const lima = ms => new Date(ms - 5*3600000).toISOString().slice(0,19);
 const time = local => Date.parse(local + '-05:00');
 const simulated = origin => origin?.startsWith('SIM');
-const originLabel = origin => ({SIM_AUTO:'SIM automática',SIM_MANUAL:'SIM manual',SIM_TERMO:'SIM térmica anterior',
-  SIM_TERMO_ESP32:'SIM_TERMO · ESP32',SIM_TERMO_RETRO:'SIM_TERMO · retrospectiva',
-  SIM_TERMO_RETRO_EXT:'SIM_TERMO · extensión retrospectiva'}[origin] || origin);
+const thermalLabels={SIM_TERMO_ESP32:'ESP32',SIM_TERMO_RETRO:'retrospectiva',SIM_TERMO_RETRO_EXT:'extensión retrospectiva'};
+const originLabel = (origin, detail=false) => origin==='REAL'?'Medido':
+  thermalLabels[origin]?'Simulado'+(detail?' · '+thermalLabels[origin]:''):'Sin datos';
+const studyLabel = name => name.startsWith('REAL')?'Medido':name.replace(/^SIM_TERMO(?= ·)/,'Simulado');
+const fieldTitle = field => field.name==='pH'?'pH':field.name+' ('+field.unit+')';
 let data, rows = [], groups = [], page = 0, active = 'resumen', range, detailField;
 let retroById = new Map();
 let chartBounds, chartOrigin;
@@ -26,7 +28,6 @@ const exclusion = r=>Investigacion.intervention(Date.parse(r.fecha_peru),documen
 const viewId=group=>group.period?.id || group.ensayo || 'historial';
 const chartSettings=()=>({minutes:Number($('timescale').value),method:$('chart-method').value,style:$('chart-style').value,
   include:$('show-interventions').checked});
-const methodNames={media:'Media',mediana:'Mediana',maximo:'Máximo',minimo:'Mínimo',banda:'Media y banda mín.–máx.'};
 const intervalText=minutes=>minutes>=60?minutes/60+' h':minutes+' min';
 const chartGap=()=>1500*data.intervalo_nominal_s;
 const references={
@@ -99,14 +100,15 @@ function downloadCSV(list, columns, filename) {
   setTimeout(()=>URL.revokeObjectURL(link.href),1000);
 }
 function chartPoints(list,field,mode) {
+  const selectedMode=mode||'thermal';
   const points=[];
   for (const r of list) {
     const t=Date.parse(r.fecha_peru), entry={row:r,t,intervention:exclusion(r)};
     const origin=r[field.name+'_origen'];
-    if (valid(r,field) && Investigacion.includesOrigin(field.name,origin,mode))
+    if (valid(r,field) && Investigacion.includesOrigin(field.name,origin,selectedMode))
       points.push({...entry,origin,value:r[field.name],gap:origin==='SIM_TERMO_ESP32' && r.termico_intervalo_omitido});
     const retroOrigin=r.retro?.origin || 'SIM_TERMO_RETRO', value=r.retro?.[field.name+'_SIM_TERMO_RETRO'];
-    if (Number.isFinite(value) && Investigacion.includesOrigin(field.name,retroOrigin,mode))
+    if (Number.isFinite(value) && Investigacion.includesOrigin(field.name,retroOrigin,selectedMode))
       points.push({...entry,origin:retroOrigin,value,gap:r.retro.intervalo_omitido_s>0});
   }
   return points;
@@ -165,7 +167,7 @@ function chartTraces(points,buckets,field,settings) {
     }
     const retrospective=origin==='SIM_TERMO_RETRO'||origin==='SIM_TERMO_RETRO_EXT';
     const color=retrospective?(origin==='SIM_TERMO_RETRO_EXT'?'#84387f':'#174e58'):field.color;
-    const name=originLabel(origin);
+    const name=originLabel(origin,byOrigin.size>1);
     const traces=[];
     if (aggregated && settings.method==='banda') traces.push(
       {x,y:low,type:'scatter',mode:'lines',line:{color,width:0},hoverinfo:'skip',showlegend:false,connectgaps:false},
@@ -182,11 +184,8 @@ function draw(id,field,list,interval,settings,view,mode) {
   const points=chartPoints(list,field,mode);
   const buckets=Vistas.aggregate(points,...interval,settings.minutes,settings.method,chartGap());
   const traces=chartTraces(points,buckets,field,settings);
-  const grouping=settings.minutes?intervalText(settings.minutes)+' · '+methodNames[settings.method]:'Registros originales';
-  const layout={margin:{l:58,r:18,t:90,b:60},paper_bgcolor:'#fff',plot_bgcolor:'#fff',
-    title:{text:field.name+' · Canal '+data.canal,subtitle:{text:grouping+' · '+
-      (settings.include?'Intervenciones incluidas':'Intervenciones excluidas')}},
-    font:{family:'Segoe UI, sans-serif',color:'#284852'},showlegend:true,legend:{orientation:'h',y:1.13},
+  const layout={margin:{l:58,r:18,t:32,b:52},paper_bgcolor:'#fff',plot_bgcolor:'#fff',
+    font:{family:'Segoe UI, sans-serif',color:'#284852'},showlegend:true,legend:{orientation:'h',y:1.02},
     dragmode:view?.dragmode??'zoom',xaxis:{type:'date',title:{text:'Hora de Perú'},
       range:view?.xaxis.range??interval.map(lima),autorange:view?.xaxis.autorange,gridcolor:'#e2ecec',nticks:5},
     yaxis:{title:{text:field.unit},range:view?.yaxis.range,autorange:view?.yaxis.autorange,gridcolor:'#dce9e9',zeroline:false},
@@ -237,10 +236,11 @@ function renderOverview() {
   const last=rows.at(-1);
   $('cards').replaceChildren(...fields.map(field=>{
     const card=el('article',undefined,'card'), head=el('header'), value=el('div',undefined,'reading');
+    const reading=last && chartPoints([last],field)[0];
     card.style.setProperty('--tone',field.color);
-    head.append(el('h3',field.name),badge(last?.[field.name+'_origen']||'Sin datos'));
-    value.append(document.createTextNode(last && valid(last,field)?fmt(last[field.name]):'—'),el('small',' '+field.unit));
-    const state=last && valid(last,field)?(Investigacion.within(field.name,last[field.name])?'Dentro de referencia':'Fuera de referencia'):'Sin lectura válida';
+    head.append(el('h3',field.name),badge(reading?.origin));
+    value.append(document.createTextNode(fmt(reading?.value)),el('small',' '+field.unit));
+    const state=reading?(Investigacion.within(field.name,reading.value)?'Dentro de referencia':'Fuera de referencia'):'Sin lectura disponible';
     card.append(head,value,el('small',state),el('small','Último mensaje · '+(last?wall(last.fecha_peru).slice(11):'—'))); return card;
   }));
   draw('overview-plot',fields[0],rows,chartBounds,{minutes:0,method:'media',style:'lines+markers',include:true});
@@ -317,7 +317,7 @@ function renderIntervals(state) {
     })));
   table('research-intervals',['Intervalo en Perú','Indicador','Resultado','Cobertura','Estado'],
     csv.map(r=>[r.intervalo+' · '+r.inicio+' – '+r.fin_exclusivo+(r.periodo==='Parcial'?' · parcial':''),
-      r.indicador+' · '+r.descripcion+' · '+r.procedencia,
+      r.indicador+' · '+r.descripcion+' · '+studyLabel(r.procedencia),
       r.resultado==null?'—':researchFmt(r.resultado,r.unidad==='pH/h'||r.unidad==='NTU/h'?4:3)+' '+r.unidad,
       researchPct(r.cobertura_parametro),[r.estado,r.intervencion].filter(Boolean).join(' · ')]));
   $('research-interval-csv').onclick=()=>downloadCSV(csv,Object.keys(csv[0] || {}),
@@ -332,7 +332,7 @@ function renderDaily(state) {
   const matches=c=>c.result.matrix.vd.filter(r=>r.dimension==='D1' && r.n);
   const byOrigin=new Map();
   cycles.forEach((c,i)=>matches(c).forEach(r=>{
-    const key=r.label+' · '+r.origin;
+    const key=r.label+' · '+studyLabel(r.origin);
     if (!byOrigin.has(key)) byOrigin.set(key,Array(x.length).fill(null));
     byOrigin.get(key)[i]=r.inside;
   }));
@@ -387,7 +387,7 @@ function renderResearchPanel() {
   if (researchTab==='stats') {
     const descriptions=Investigacion.descriptive(eligible,start,end,$('bucket').value,mode);
     showResearchCards('stats',descriptions.map(s=>researchCard(s.parameter,researchFmt(s.mean)+' '+s.unit,
-      [['Procedencia',s.origin],['Lecturas',s.n],['Desviación estándar',researchFmt(s.sd)],
+      [['Procedencia',studyLabel(s.origin)],['Lecturas',s.n],['Desviación estándar',researchFmt(s.sd)],
        ...(s.period===null?[]:[['Periodo (Perú)',researchStamp(s.period)]])],
       [['Mínimo',researchFmt(s.min[1])],['Hora del mínimo',researchStamp(s.min[0])],
        ['Máximo',researchFmt(s.max[1])],['Hora del máximo',researchStamp(s.max[0])]])));
@@ -410,7 +410,7 @@ function renderResearchPanel() {
   const items=result.matrix.vd.filter(r=>r.dimension===dimension);
   showResearchCards('research-'+researchTab,items.map(r=>researchCard(r.id+' · '+r.label,
     r.result==null?'—':researchFmt(r.result,r.unit==='pH/h'||r.unit==='NTU/h'?4:3)+' '+r.unit,
-    [['Procedencia',r.origin],['Estado',r.state],
+    [['Procedencia',studyLabel(r.origin)],['Estado',r.state],
      ...(dimension==='D1'?[['Válidos',r.n],['Mínimo',researchFmt(r.min,3)],['Máximo',researchFmt(r.max,3)],
        ['Desviación estándar',researchFmt(r.sd,3)],['Hora del mínimo · Perú',researchStamp(r.minTime)],['Hora del máximo · Perú',researchStamp(r.maxTime)],
        ['Dentro de referencia',researchPct(r.inside,2)],['Fuera de referencia',researchPct(r.outside,2)]]:[['Cobertura',researchPct(r.cobertura)]])],
@@ -419,7 +419,7 @@ function renderResearchPanel() {
   $('research-d2-section').hidden=dimension!=='D2';
   if (dimension!=='D2') return;
   showResearchCards('research-d2',result.periods.map(s=>researchCard(s.parameter+' · '+s.unit,null,
-    [['Procedencia',s.origin],['Registros',s.n],['Cobertura',researchPct(s.coverage.pct)],
+    [['Procedencia',studyLabel(s.origin)],['Registros',s.n],['Cobertura',researchPct(s.coverage.pct)],
      ['Estado',s.coverage.complete?'Completo':'Incompleto'],['Amplitud',researchFmt(s.amplitude)],['Cambio neto',researchFmt(s.net)]],
     [['Inicio (Perú)',researchStamp(s.start)],['Fin exclusivo',researchStamp(s.end)],['Media',researchFmt(s.mean)],
      ['Mínimo',researchFmt(s.min?.[1])],['Hora mínima',researchStamp(s.min?.[0])],['Máximo',researchFmt(s.max?.[1])],
@@ -577,11 +577,11 @@ function plotRelation(relation,step) {
   }
   const plot={responsive:true,displaylogo:false};
   Plotly.react($('research-aligned'),[
-    {x,y:ph,name:'pH REAL',type:'scattergl',mode:'lines',connectgaps:false},
-    {x,y:temp,name:'Temperatura REAL',type:'scattergl',mode:'lines',yaxis:'y2',connectgaps:false},
+    {x,y:ph,name:'pH · Medido',type:'scattergl',mode:'lines',connectgaps:false},
+    {x,y:temp,name:'Temperatura · Medido',type:'scattergl',mode:'lines',yaxis:'y2',connectgaps:false},
   ],{margin:{l:48,r:46,b:46,t:30},xaxis:{title:'Hora de Perú'},yaxis:{title:'pH'},
       yaxis2:{overlaying:'y',side:'right',title:'°C'},legend:{orientation:'h'}},plot);
-  const scatter=[{x:relation.pairs.map(p=>p.temp),y:relation.pairs.map(p=>p.ph),name:'Pares REAL',
+  const scatter=[{x:relation.pairs.map(p=>p.temp),y:relation.pairs.map(p=>p.ph),name:'Pares medidos',
     type:'scattergl',mode:'markers',marker:{size:4,opacity:.55}}];
   if (relation.hourly.length) scatter.push({
     x:relation.hourly.map(p=>p.temp), y:relation.hourly.map(p=>p.ph), name:'Promedios horarios',
@@ -597,7 +597,11 @@ function plotRelation(relation,step) {
 }
 function renderHistory() {
   const end=rows.length-page*50, list=rows.slice(Math.max(0,end-50),end).reverse();
-  table('records',['ID','Fecha y hora · Perú','Ensayo / reservorio',...fields.map(f=>f.name+' ('+f.unit+')')],list.map(r=>[r.entry_id,dateLabel(r.fecha_peru),r.ensayo+' / '+r.reservorio,...fields.map(f=>fmt(r[f.name])+' · '+r[f.name+'_origen'])]));
+  table('records',['ID','Fecha y hora · Perú','Ensayo / reservorio',...fields.map(fieldTitle)],list.map(r=>
+    [r.entry_id,dateLabel(r.fecha_peru),r.ensayo+' / '+r.reservorio,...fields.map(field=>{
+      const reading=chartPoints([r],field)[0];
+      return reading?fmt(reading.value)+' · '+originLabel(reading.origin):'—';
+    })]));
   $('page').textContent=(rows.length?page+1:0)+' / '+Math.ceil(rows.length/50);
   $('prev').disabled=page===0; $('next').disabled=end<=50;
 }
@@ -715,7 +719,7 @@ function init() {
     chartSource=undefined;
     chartOrigin=undefined;
     researchState=undefined;
-    $('research-origin').value=thesis||group.period?.id==='AMP96'?'retro':'compare';
+    $('research-origin').value=thesis||group.period?.id==='AMP96'?'retro':'thermal';
     $('research-kind').value='trial';
     $('research-anchor').value=lima(chartBounds[0]);
     $('research-end').value=lima(chartBounds[1]);
@@ -771,8 +775,8 @@ function init() {
     const box=el('article',undefined,'panel'), head=el('div',undefined,'panel-head'), graph=el('div',undefined,'plot');
     const actions=el('div',undefined,'quick');
     graph.id='plot-'+i;
-    head.append(el('h2',field.name+' · '+field.unit),button('Ampliar',()=>{
-      detailField=field; $('detail-title').textContent=field.name+' · '+field.unit; $('detail').showModal();
+    head.append(el('h2',fieldTitle(field)),button('Ampliar',()=>{
+      detailField=field; $('detail-title').textContent=fieldTitle(field); $('detail').showModal();
       draw('detail-plot',field,selected(),range,chartSettings(),$(graph.id).layout,chartOrigin);
     }));
     const grouped=button('CSV agrupado',()=>exportChart(graph.id,field,true));grouped.id='grouped-'+i;
