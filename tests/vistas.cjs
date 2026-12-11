@@ -88,7 +88,7 @@ test('la vista térmica mantiene procedencias separadas y no usa potenciómetros
   const row={channel_id:channel,entry_id:1,fecha_peru:new Date(t).toISOString(),
     ORP:820,ORP_origen:'SIM_MANUAL',pH:7,pH_origen:'REAL',Temperatura:24,Temperatura_origen:'REAL'};
   const vd=I.analyze([row],t,t+min,min,[],false,{},'thermal').matrix.vd;
-  assert.equal(vd.find(x=>x.id==='I2').result,null);
-  assert.equal(vd.find(x=>x.id==='I1').result,7);
+  assert.equal(vd.find(x=>x.id==='IVD2').result,null);
+  assert.equal(vd.find(x=>x.id==='IVD1').result,7);
   assert.equal(row.ORP,820);
 });

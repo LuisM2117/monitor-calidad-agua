@@ -8,10 +8,11 @@ const Investigacion = (() => {
     ['Temperatura','°C','Temperatura',x=>x<=25],
     ['Turbidez','NTU','Turbidez',x=>x<=5],
   ];
-  const originName = {REAL:'REAL · experimental',SIM:'SIM · histórica',SIM_MANUAL:'SIM · potenciómetros',
-    SIM_AUTO:'SIM · automática',SIM_TERMO:'SIM · modelo térmico anterior',
-    SIM_TERMO_ESP32:'SIM_TERMO · ESP32',SIM_TERMO_RETRO:'SIM_TERMO · retrospectiva',
-    SIM_TERMO_RETRO_EXT:'SIM_TERMO · extensión retrospectiva',
+  const originName = {REAL:'Medición física',SIM:'Simulado · firmware histórico',SIM_MANUAL:'Simulado · firmware (potenciómetros)',
+    SIM_AUTO:'Simulado · firmware (automática)',SIM_TERMO:'Simulado · firmware (modelo anterior)',
+    SIM_TERMO_ESP32:'Simulado · firmware (ESP32)',SIM_TERMO_RETRO:'Simulado · retrospectiva histórica',
+    SIM_TERMO_RETRO_EXT:'Simulado · extensión retrospectiva',
+    SIM_MODELO_PYTHON:'Simulado · modelo Python',
     NO_IDENTIFICADO:'Procedencia sin identificar'};
   const pending = {
     1:['D1','Error absoluto medio de las lecturas del sensor (MAE)','pH','Media de las diferencias absolutas respecto a una solución de referencia.','Referencia y lecturas emparejadas'],
@@ -57,12 +58,13 @@ const Investigacion = (() => {
       previous=t;
       count++;
     }
-    const expected=Math.floor((end-start)/step);
+    const expected=Math.max(0,Math.ceil((end-start)/step));
     const pct=end>start?100*covered/(end-start):0;
     const complete=count>0 && count>=expected && first-start<step && end-previous<=step && !gaps;
     return {count,expected,pct,gaps,complete,first,last:previous,maxGap};
   }
   const valid = (r,key) => Number.isFinite(r[key]) && r[key+'_origen'] !== 'INVALIDO';
+  const physical = row => variables.some(([key])=>valid(row,key) && row[key+'_origen']==='REAL');
   const identity = r => String(r.channel_id)+':'+r.entry_id;
   function unique(rows) {
     const seen=new Set();
@@ -77,14 +79,28 @@ const Investigacion = (() => {
   function intervention(stamp, interventions=[]) {
     return interventions.find(i=>stamp>=i.start && stamp<i.end);
   }
-  function counts(expected,available,eligible) {
-    return {expected,available,eligible,excluded:available-eligible,missing:Math.max(0,expected-available),
-      availability:expected?100*available/expected:null,analysisCoverage:expected?100*eligible/expected:null};
-  }
-  function tally(rows,start,end,step,interventions) {
-    const times=unique(rows.filter(r=>{const t=Date.parse(r.fecha_peru);return t>=start && t<end;}));
-    return counts(Math.floor((end-start)/step),times.length,
-      times.filter(r=>!intervention(Date.parse(r.fecha_peru),interventions)).length);
+  function tally(rows,start,end,step,interventions,anchor=start) {
+    const received=rows.filter(r=>{const t=Date.parse(r.fecha_peru);return t>=start && t<end;});
+    const available=unique(received);
+    const occupied=new Set(), eligibleSlots=new Set(), times=new Set();
+    const expected=end>start?Math.ceil((end-anchor)/step)-Math.floor((start-anchor)/step):0;
+    let eligible=0;
+    for (const row of available) {
+      const t=Date.parse(row.fecha_peru);
+      const slot=Math.floor((t-anchor)/step);
+      times.add(t);
+      occupied.add(slot);
+      if (physical(row) && !intervention(t,interventions)) {
+        eligible++;
+        eligibleSlots.add(slot);
+      }
+    }
+    return {expected,received:received.length,available:available.length,eligible,
+      occupied:occupied.size,eligibleSlots:eligibleSlots.size,excluded:available.length-eligible,
+      duplicatedIds:received.length-available.length,coincident:available.length-times.size,
+      additional:available.length-occupied.size,missing:expected-occupied.size,
+      availability:expected?100*occupied.size/expected:null,
+      analysisCoverage:expected?100*eligibleSlots.size/expected:null};
   }
   function series(rows,key) {
     const blocks=[];
@@ -98,14 +114,25 @@ const Investigacion = (() => {
   }
   const simulatedField = key => key==='ORP' || key==='Turbidez';
   function includesOrigin(key,origin,mode) {
-    const thermalMode=['retro','esp','thermal'].includes(mode);
+    const thermalMode=['retro','esp','thermal','python'].includes(mode);
     if (!simulatedField(key)) return !thermalMode || origin==='REAL';
     if (mode==='compare' || !mode) return true;
     if (origin==='REAL') return !thermalMode;
     if (mode==='retro') return origin==='SIM_TERMO_RETRO' || origin==='SIM_TERMO_RETRO_EXT';
     if (mode==='esp') return origin==='SIM_TERMO_ESP32';
-    const thermal=origin==='SIM_TERMO_RETRO' || origin==='SIM_TERMO_RETRO_EXT' || origin==='SIM_TERMO_ESP32';
+    if (mode==='python') return origin==='SIM_MODELO_PYTHON';
+    const thermal=['SIM_TERMO_RETRO','SIM_TERMO_RETRO_EXT','SIM_TERMO_ESP32','SIM_MODELO_PYTHON'].includes(origin);
     return mode==='thermal'?thermal:!thermal;
+  }
+  function observations(row,key) {
+    const results=[];
+    if (valid(row,key)) results.push({origin:row[key+'_origen'] || 'NO_IDENTIFICADO',value:row[key]});
+    if (Number.isFinite(row.model?.[key])) results.push({origin:'SIM_MODELO_PYTHON',value:row.model[key],
+      gap:row.model.intervalo_omitido_s>0});
+    if (Number.isFinite(row.retro?.[key+'_SIM_TERMO_RETRO']))
+      results.push({origin:row.retro.origin||'SIM_TERMO_RETRO',value:row.retro[key+'_SIM_TERMO_RETRO'],
+        gap:row.retro.intervalo_omitido_s>0});
+    return results;
   }
   function selectedSeries(rows,key,mode) {
     const groups=new Map();
@@ -114,10 +141,7 @@ const Investigacion = (() => {
       if (!groups.has(origin)) groups.set(origin,[]);
       groups.get(origin).push([t,v]);
     };
-    for (const r of rows) {
-      if (valid(r,key)) add(r[key+'_origen'] || 'NO_IDENTIFICADO',r.t,r[key]);
-      if (simulatedField(key)) add(r.retro?.origin||'SIM_TERMO_RETRO',r.t,r.retro?.[key+'_SIM_TERMO_RETRO']);
-    }
+    for (const r of rows) for (const reading of observations(r,key)) add(reading.origin,r.t,reading.value);
     return [...groups].map(([origin,points])=>({origin,points}));
   }
   function rate(points,start,end,step,protocol=false) {
@@ -143,7 +167,6 @@ const Investigacion = (() => {
     const min=points.reduce((p,x)=>!p || x[1]<p[1]?x:p,null);
     const max=points.reduce((p,x)=>!p || x[1]>p[1]?x:p,null);
     const coverageInfo=coverage(ts,start,end,step);
-    if (protocol && coverageInfo.expected) coverageInfo.pct=100*Math.min(1,coverageInfo.count/coverageInfo.expected);
     return {n:values.length,mean:m,min,max,sd:dispersion(values,m),
       amplitude:points.length>1?max[1]-min[1]:null,net:points.length>1?values.at(-1)-values[0]:null,
       slope:regression(ts.map(t=>(t-start)/HOUR),values)?.slope??null,
@@ -184,6 +207,14 @@ const Investigacion = (() => {
     const fit=regression(x,y);
     return {n:pairs.length,span,...fit,note:fit.r===null?'pH sin variación para Pearson.':''};
   }
+  function interpretFit(fit) {
+    const {r,r2,slope,n,note}=fit;
+    const magnitude=Math.abs(r);
+    return {n,note,slope,explained:r2==null?null:100*r2,
+      direction:r==null?null:r===0?'nula':r>0?'positiva':'negativa',
+      intensity:r==null?null:magnitude<.2?'muy débil':magnitude<.4?'débil':
+        magnitude<.6?'moderada':magnitude<.8?'fuerte':'muy fuerte'};
+  }
   function relation(rows,start,end,step,phases) {
     const pairs=rows.filter(r=>r.pH_origen==='REAL' && r.Temperatura_origen==='REAL' &&
       Number.isFinite(r.pH) && Number.isFinite(r.Temperatura)).map(r=>({time:r.t,ph:r.pH,temp:r.Temperatura}));
@@ -218,8 +249,7 @@ const Investigacion = (() => {
       .map(r=>({...r,t:Date.parse(r.fecha_peru)}));
     const window=acquired.filter(r=>!intervention(r.t,protocol?.interventions));
     const recorded=coverage(acquired.map(r=>r.t),start,end,step);
-    const expected=Math.floor((end-start)/step);
-    const tally=counts(expected,acquired.length,window.length);
+    const counts=tally(rows,start,end,step,protocol?.interventions,protocol?.anchor??start);
     const periods=[];
     const matrix={vd:[],vi:[]};
     const add=(group,id,dimension,label,result,unit,method,origin,state)=>
@@ -240,56 +270,58 @@ const Investigacion = (() => {
           first:points[0]?.[0],last:points.at(-1)?.[0],...s};
         periods.push(info);
         const outside=points.filter(p=>!reference(p[1])).length;
-        add('vd','I'+(idx+1),'D1',label,s.mean,unit,'Media de lecturas válidas',name,
+        add('vd','IVD'+(idx+1),'D1',label,s.mean,unit,'Media de lecturas válidas',name,
           s.n ? state+' · '+outside+'/'+s.n+' fuera de referencia' : state);
         Object.assign(matrix.vd.at(-1),{n:s.n,min:s.min?.[1],max:s.max?.[1],minTime:s.min?.[0],maxTime:s.max?.[0],sd:s.sd,
           inside:s.n?100*(s.n-outside)/s.n:null,outside:s.n?100*outside/s.n:null,cobertura:s.coverage.pct});
         if (key==='Temperatura') {
           const eligible=isCycle && end-start===DAY && blocks.length===1 && origin==='REAL' && (protocol?s.n>1:s.coverage.complete);
           const partial=mode && !eligible && origin==='REAL' && end-start<=DAY ? s.amplitude : null;
-          add('vd','I5','D2',partial!==null?'Amplitud térmica parcial':'Fluctuación térmica diaria',eligible?s.amplitude:partial,unit,
+          add('vd','IVD5','D2',partial!==null?'Amplitud térmica parcial':'Fluctuación térmica diaria',eligible?s.amplitude:partial,unit,
             partial!==null?'T máxima − T mínima de las lecturas reales del tramo disponible':
               'T máxima − T mínima de las lecturas válidas del ciclo de 24 h',name,
             eligible?state:partial!==null?'Amplitud del tramo observado · '+timeState:
               s.n?'Consultar los ciclos consecutivos':'Sin observaciones');
         } else {
           const index={ORP:6,pH:7,Turbidez:8}[key];
-          add('vd','I'+index,'D2','Tasa de variación · '+key,s.rate.value,unit+'/h',
+          add('vd','IVD'+index,'D2','Tasa de variación · '+key,s.rate.value,unit+'/h',
             'Diferencia de medias de 5 min / diferencia de tiempos medios',name,
             s.rate.value!==null?(mode?timeState+' · '+state:state):(s.n?s.rate.note:state));
         }
         Object.assign(matrix.vd.at(-1),{cobertura:s.coverage.pct,n:s.n,
           ...(key==='Temperatura'?{}:{cobertura_inicio:s.rate.c1,cobertura_fin:s.rate.c2})});
         if (key==='Temperatura' && protocol) {
-          add('vd','I5','D2','Tasa de variación de temperatura',s.rate.value,'°C/h',
-            'Complemento de I5. Diferencia de las medias de cinco minutos dividida por el tiempo entre sus centros.',name,
+          add('vd','IVD5','D2','Tasa de variación de temperatura',s.rate.value,'°C/h',
+            'Complemento de IVD5. Diferencia de las medias de cinco minutos dividida por el tiempo entre sus centros.',name,
             s.rate.value!==null?timeState+' · '+state:s.rate.note);
           Object.assign(matrix.vd.at(-1),{n:s.n,cobertura:s.coverage.pct,cobertura_inicio:s.rate.c1,cobertura_fin:s.rate.c2});
         }
       }
     }
     for (const [k,[dimension,label,unit,method,missing]] of Object.entries(pending)) {
-      const matches=evidence.filter(e=>e.id==='VI-I'+k);
+      const matches=evidence.filter(e=>e.id==='IVI'+k && !e.historical);
       if (matches.length) for (const e of matches) {
-        add('vi','I'+k,dimension,e.label||label,e.result,e.unit,e.method,e.origin,e.state);
-        matrix.vi.at(-1).details=e.details||[];
+        add('vi','IVI'+k,dimension,e.label||label,e.result,e.unit,e.method,e.origin,e.state);
+        Object.assign(matrix.vi.at(-1),{details:e.details||[],trial_source:e.trial_source});
       }
-      else add('vi','I'+k,dimension,label,null,unit,method,'Pendiente de validación física',missing);
+      else add('vi','IVI'+k,dimension,label,null,unit,method,'Pendiente de validación física',missing);
     }
-    const frequency=recorded.last>recorded.first?(acquired.length-1)*1000/(recorded.last-recorded.first):null;
-    add('vi','I8','D4','Frecuencia observada de registro en ThingSpeak',frequency,'Hz','Número de intervalos entre registros recibidos dividido por el tiempo entre sus marcas de adquisición. Incluye intervenciones y huecos.',
-      'Marcas de adquisición',recorded.complete?'Completo':'Incompleto');
+    for (const e of evidence.filter(e=>e.id==='IVI8' && !e.historical))
+      matrix.vi.push({dimension:'D4',...e});
+    const frequency=recorded.last>recorded.first?(recorded.count-1)*1000/(recorded.last-recorded.first):null;
+    add('vi','IVI8','D4','Frecuencia efectiva del periodo seleccionado',frequency,'Hz','f = (N de instantes distintos − 1) / (t último − t primero). Incluye intervenciones y huecos.',
+      'Registros de ThingSpeak',recorded.complete?'Completo':'Incompleto');
     for (const [label,seconds,method] of [
       ['Adquisición de sensores',nominal.adquisicion ?? 2,'Periodo configurado para adquirir las lecturas. La cadencia efectiva requiere medición interna.'],
       ['Actualización de la HMI (OLED)',nominal.refresco_OLED ?? .5,'Periodo de refresco configurado de la pantalla. La cadencia efectiva requiere medir sus actualizaciones.'],
       ['Frecuencia nominal de registro',step/1000,'Periodo configurado para generar registros destinados al almacenamiento y transmisión.'],
       ['Publicación web',nominal.actualizacion_web_programada ?? 900,'Intervalo programado entre ejecuciones. La frecuencia efectiva requiere observar varias publicaciones.'],
     ]) {
-      add('vi','I8','D4',label,1/seconds,'Hz',method,'Configuración del sistema',
+      add('vi','IVI8','D4',label,1/seconds,'Hz',method,'Configuración del sistema',
         label==='Publicación web'?'Programada':'Nominal');
     }
-    for (const group of ['vd','vi']) matrix[group].sort((a,b)=>Number(a.id.slice(1))-Number(b.id.slice(1)));
-    return {matrix,periods,phases,recorded,tally,relation:relation(window,start,end,step,phases)};
+    for (const group of ['vd','vi']) matrix[group].sort((a,b)=>Number(a.id.slice(3))-Number(b.id.slice(3)));
+    return {matrix,periods,phases,recorded,tally:counts,relation:relation(window,start,end,step,phases)};
   }
   function elapsed(rows,trial,plannedEnd,now,step) {
     if (!trial || !Number.isFinite(trial[0]) || !Number.isFinite(trial[1]) || !Number.isFinite(now)) return null;
@@ -316,8 +348,10 @@ const Investigacion = (() => {
         groups.get(id).points.push([t,value]);
       };
       for (const [parameter,unit] of variables) {
-        if (valid(r,parameter)) add(parameter,unit,r[parameter+'_origen'],r[parameter]);
-        if (mode && simulatedField(parameter)) add(parameter,unit,r.retro?.origin||'SIM_TERMO_RETRO',r.retro?.[parameter+'_SIM_TERMO_RETRO']);
+        for (const reading of observations(r,parameter)) {
+          if (!mode && reading.origin.startsWith('SIM_TERMO_RETRO')) continue;
+          add(parameter,unit,reading.origin,reading.value);
+        }
       }
     }
     return [...groups.values()].map(({points,...group})=>{
@@ -357,6 +391,44 @@ const Investigacion = (() => {
     return from<to?[from,to]:null;
   }
   const within = (key,value) => variables.find(v=>v[0]===key)[3](value);
-  return {analyze,coverage,descriptive,elapsed,interval,windows,intersection,includesOrigin,rate,regression,within,identity,unique,intervention,tally};
+  function overview(rows) {
+    return variables.map(([key])=>{
+      let latest, lastPhysical;
+      const sources=new Map();
+      for (const row of rows) {
+        const readings=observations(row,key);
+        if (readings.length) latest={...readings[0],date:row.fecha_peru};
+        for (const {origin,value} of readings) {
+          if (origin==='REAL') lastPhysical={value,date:row.fecha_peru};
+          if (!sources.has(origin)) sources.set(origin,{origin,n:0,sum:0,inRef:0,min:value,max:value});
+          const source=sources.get(origin);
+          source.n++;
+          source.sum+=value;
+          source.inRef+=within(key,value)?1:0;
+          source.min=Math.min(source.min,value);
+          source.max=Math.max(source.max,value);
+        }
+      }
+      const history=[...sources.values()].map(({origin,n,sum,inRef,min,max})=>({
+        origin,n,min,max,mean:sum/n,inside:100*inRef/n,outside:100*(n-inRef)/n
+      }));
+      return {key,latest,lastPhysical,history};
+    });
+  }
+  function compareTrial(rows,start,end,step,interventions=[]) {
+    const sample=unique(rows).map(r=>({...r,t:Date.parse(r.fecha_peru)}))
+      .filter(r=>r.t>=start && r.t<end && !intervention(r.t,interventions));
+    const params=['pH','Temperatura'].map(key=>{
+      const points=sample.filter(r=>valid(r,key) && r[key+'_origen']==='REAL').map(r=>[r.t,r[key]]);
+      const s=stats(points,start,end,step);
+      return {key,...s,initial:points[0]?.[1],final:points.at(-1)?.[1],
+        inside:s.n?100*points.filter(p=>within(key,p[1])).length/s.n:null};
+    });
+    const recorded=coverage(sample.filter(physical).map(r=>r.t),start,end,step);
+    return {params,effective:recorded.count>1?recorded.last-recorded.first:null,
+      fit:relation(sample,start,end,step,[]).fits.original};
+  }
+  return {analyze,coverage,descriptive,elapsed,interval,windows,intersection,includesOrigin,rate,regression,within,
+    identity,unique,intervention,tally,observations,originName,interpretFit,overview,compareTrial,physical};
 })();
 if (typeof module !== 'undefined') module.exports=Investigacion;

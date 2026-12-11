@@ -24,3 +24,13 @@ main{min-height:72vh;padding:2.2rem 0 3rem}.heading,.panel-head,footer .wrap{jus
 #research-intervals th{position:sticky;top:0;z-index:1}
 #research-intervals th,#research-intervals td{white-space:normal}
 #research-intervals td:first-child{min-width:11rem}
+.card-meta{display:grid;justify-items:start;gap:.3rem;margin-top:.5rem}
+.state{border-radius:4px;padding:.12rem .35rem;font-size:.8rem;font-weight:650}
+.state.within{background:#e4f2ed;color:#155b53}
+.state.outside{background:#f7e6e5;color:#83393b}
+.state.watch{background:#f8eddb;color:#79501e}
+.state.absent{background:#eaeef1;color:#475761}
+#research-fit-interpretation{max-width:80ch}
+#comparison-hours{width:8rem}
+#comparison-results th{white-space:normal}
+#comparison-results td,#comparison-results th{padding-inline:.5rem}
