@@ -1,6 +1,9 @@
 *
 !.gitignore
 !README.md
+!ACTUALIZACION_DASHBOARD_TESIS.md
+!capturas/
+!capturas/*.png
 !analizar.py
 !indicadores.py
 !preparar_sitio.py
@@ -8,6 +11,7 @@
 !canales.py
 !ensayos.py
 !termo.py
+!simulacion.py
 !preparar_e02.py
 !ensayos_iniciales.json
 !e02_tesis.json
@@ -23,7 +27,9 @@
 !tests/test_canales.py
 !tests/test_ensayos.py
 !tests/test_termo.py
+!tests/test_simulacion.py
 !tests/investigacion.cjs
+!tests/dashboard-tesis.cjs
 !tests/vistas.cjs
 !requirements*.txt
 !web/

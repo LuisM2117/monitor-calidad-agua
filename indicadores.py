@@ -106,17 +106,17 @@ def serie_temporal(nombre, tiempos, valores, inicio, fin, consulta_inicio, consu
         dispersion = None
         if n > 1:
             dispersion = resumen['desv_est'] if resumen else statistics.stdev(valores)
-        resultado['VI-I2'] = dispersion
+        resultado['desviacion_estandar_serie'] = dispersion
     calcular_vd = tipo in ('horario', 'diario', 'movil_24h','seleccionado','consulta')
     if calcular_vd and nombre == 'Temperatura':
         delta = None
         if n > 1:
             delta = resumen['rango'] if resumen else max(valores) - min(valores)
-        resultado['VD-I5'] = {
+        resultado['IVD5'] = {
             'valor_C': delta,
             'estado': calidad['estado_periodo'] if delta is not None else 'muestras_insuficientes',
         }
-    rates={'ORP':('VD-I6','valor_mV_h'),'pH':('VD-I7','valor_pH_h'),'Turbidez':('VD-I8','valor_NTU_h')}
+    rates={'ORP':('IVD6','valor_mV_h'),'pH':('IVD7','valor_pH_h'),'Turbidez':('IVD8','valor_NTU_h')}
     if calcular_vd and nombre in rates:
         tasa = None
         if len(unicos) < 2:
@@ -181,7 +181,7 @@ def calcular(grupos, grupos_registro, campos, inicio, fin, nominal, horario, dia
                 'tipo': tipo,
                 'inicio': desde.isoformat(),
                 'fin_exclusivo': hasta.isoformat(),
-                'VI-I8': frecuencia(tiempos[primero:ultimo], desde, hasta, inicio, fin, nominal),
+                'IVI8': frecuencia(tiempos[primero:ultimo], desde, hasta, inicio, fin, nominal),
                 'parametros': {},
             }
             if condicion is not None:
@@ -205,22 +205,21 @@ def calcular(grupos, grupos_registro, campos, inicio, fin, nominal, horario, dia
                 periodo['parametros'][nombre] = parametro
             resultados.append({'ensayo': ensayo, 'reservorio': reservorio, **periodo})
     return {
-        'version': 3,
+        'version': 4,
         'zona_horaria': 'Perú (UTC−05:00)',
         'nominales_s': {'adquisicion': 2, 'refresco_OLED': 0.5, 'registro': nominal,
                         'actualizacion_web_programada': 900},
         'umbral_hueco_s': 1.5 * nominal,
-        'VI-I2_interpretacion': 'La desviación agrupada de VI combina varianzas internas de tramos controlados; la dispersión del agua se informa en VD.',
+        'IVI2_interpretacion': 'La desviación agrupada de VI combina varianzas internas de tramos controlados; la dispersión del agua se informa en VD.',
         'procedencia': {'REAL': 'Medición física declarada', 'SIM': 'Simulación histórica del prototipo',
                         'SIM_MANUAL':'Potenciómetros para diagnóstico','SIM_AUTO':'Modelo sintético reproducible',
                         'SIM_TERMO':'Escenario térmico sintético anterior',
                         'SIM_TERMO_ESP32':'Escenario térmico acumulado ejecutado en ESP32',
+                        'SIM_MODELO_PYTHON':'Escenario sintético determinista de la tesis en Python',
                         'NO_IDENTIFICADO': 'Procedencia ausente o desconocida'},
         'pendientes': {
-            'VI-I1': 'Verificación independiente del DS18B20',
-            'VI-I4': 'Contraste aislado con y sin condensadores',
-            'VI-I5': 'Medición del paso local de conversión del ADC',
-            'VI-I7': 'Instrumentación de la latencia HMI',
+            'IVI1': 'Verificación independiente del DS18B20',
+            'banco_2026_12_09': 'Cotejo documental de IVI1 a IVI7 con las secuencias originales de banco',
         },
         'periodos': resultados,
     }

@@ -91,16 +91,16 @@ class IndicadoresTest(unittest.TestCase):
         primera_hora = next(p for p in data if p['tipo'] == 'horario')
         movil = [p for p in data if p['tipo'] == 'movil_24h']
         for p, n in [(primera_hora, 120), (diario[0], 2880), (movil[-1], 2880)]:
-            self.assertEqual(serie(p, TEMP)['VD-I5'], {'valor_C': 3, 'estado': 'completo'})
-            self.assertEqual(serie(p, ORP)['VD-I6'], {'valor_mV_h': -60, 'estado': 'completo'})
+            self.assertEqual(serie(p, TEMP)['IVD5'], {'valor_C': 3, 'estado': 'completo'})
+            self.assertEqual(serie(p, ORP)['IVD6'], {'valor_mV_h': -60, 'estado': 'completo'})
             self.assertEqual(serie(p, TEMP)['n_validos'], n)
-            self.assertAlmostEqual(p['VI-I8']['frecuencia_efectiva_Hz'], 1 / 30)
+            self.assertAlmostEqual(p['IVI8']['frecuencia_efectiva_Hz'], 1 / 30)
         self.assertEqual(diario[0]['fin_exclusivo'], '2026-11-27T00:00:00-05:00')
-        self.assertEqual(diario[1]['VI-I8']['filas_registradas'], 120)
-        self.assertEqual(serie(diario[1], TEMP)['VD-I5']['estado'], 'incompleto')
+        self.assertEqual(diario[1]['IVI8']['filas_registradas'], 120)
+        self.assertEqual(serie(diario[1], TEMP)['IVD5']['estado'], 'incompleto')
         self.assertNotEqual(diario[0]['inicio'], movil[-1]['inicio'])
         self.assertEqual(movil[-1]['inicio'], '2026-11-26T01:00:00-05:00')
-        self.assertIn('fuera_de_consulta', movil[0]['VI-I8']['cobertura']['motivos_periodo_incompleto'])
+        self.assertIn('fuera_de_consulta', movil[0]['IVI8']['cobertura']['motivos_periodo_incompleto'])
 
     def test_huecos_temporales_y_lecturas_invalidas(self):
         tiempos = [INICIO + timedelta(seconds=s) for s in (0, 30, 60, 125)]
@@ -109,11 +109,11 @@ class IndicadoresTest(unittest.TestCase):
         datos = periodos(tiempos, grupos, INICIO, INICIO + timedelta(seconds=150))
         hora = next(p for p in datos if p['tipo'] == 'horario')
         orp = serie(hora, ORP)
-        self.assertEqual(orp['VD-I6'], {'valor_mV_h': None, 'estado': 'discontinuidad_interna'})
+        self.assertEqual(orp['IVD6'], {'valor_mV_h': None, 'estado': 'discontinuidad_interna'})
         self.assertEqual(orp['cobertura']['huecos_mayores_umbral'], 1)
         self.assertEqual(orp['cobertura']['intervalo_max_s'], 125)
         self.assertEqual(hora['parametros']['ORP']['filas_sin_lectura_valida'], 2)
-        registro = datos[0]['VI-I8']
+        registro = datos[0]['IVI8']
         self.assertAlmostEqual(registro['frecuencia_efectiva_Hz'], 3 / 125)
         self.assertEqual(registro['intervalo_mediano_s'], 30)
         self.assertEqual(registro['cobertura']['faltantes_estimados'], 1)
@@ -125,7 +125,7 @@ class IndicadoresTest(unittest.TestCase):
         datos = periodos(tiempos, {ORP: list(zip(tiempos, [10, -3, 20]))},
                          INICIO, INICIO + timedelta(seconds=70))
         hora = next(p for p in datos if p['tipo'] == 'horario')
-        result = serie(hora, ORP)['VD-I6']
+        result = serie(hora, ORP)['IVD6']
         self.assertIsNone(result['valor_mV_h'])
         self.assertEqual(result['estado'], 'extremos_sin_cobertura')
 
@@ -134,10 +134,10 @@ class IndicadoresTest(unittest.TestCase):
         grupos = {ORP: list(zip(tiempos, [10, 20, 3]))}
         data = periodos(tiempos, grupos, INICIO, INICIO + 2 * PASO,
                         [('Un instante', INICIO, INICIO + PASO)])
-        self.assertEqual(serie(data[1], ORP)['VD-I6']['estado'], 'marcas_coincidentes')
-        self.assertEqual(data[0]['VI-I8']['filas_con_timestamp_coincidente'], 1)
-        self.assertEqual(data[0]['VI-I8']['frecuencia_efectiva_Hz'], 1 / 30)
-        self.assertIsNone(data[-1]['VI-I8']['frecuencia_efectiva_Hz'])
+        self.assertEqual(serie(data[1], ORP)['IVD6']['estado'], 'marcas_coincidentes')
+        self.assertEqual(data[0]['IVI8']['filas_con_timestamp_coincidente'], 1)
+        self.assertEqual(data[0]['IVI8']['frecuencia_efectiva_Hz'], 1 / 30)
+        self.assertIsNone(data[-1]['IVI8']['frecuencia_efectiva_Hz'])
 
     def test_dispersion_en_ventanas_y_procedencias_separadas(self):
         tiempos = [INICIO + i * PASO for i in range(5)]
@@ -149,20 +149,20 @@ class IndicadoresTest(unittest.TestCase):
         condiciones = [('Banco estable declarado', INICIO, INICIO + 3 * PASO),
                        ('Sin muestras', INICIO + 6 * PASO, INICIO + 8 * PASO)]
         data = periodos(tiempos, grupos, INICIO, INICIO + 8 * PASO, condiciones, [resumen])
-        self.assertEqual(serie(data[1], PH)['VI-I2'], resumen['desv_est'])
+        self.assertEqual(serie(data[1], PH)['desviacion_estandar_serie'], resumen['desv_est'])
         self.assertEqual(data[-2]['condicion_declarada'], condiciones[0][0])
-        self.assertAlmostEqual(serie(data[-2], PH)['VI-I2'], 2 ** 0.5)
-        self.assertIsNone(serie(data[-2], sim)['VI-I2'])
+        self.assertAlmostEqual(serie(data[-2], PH)['desviacion_estandar_serie'], 2 ** 0.5)
+        self.assertIsNone(serie(data[-2], sim)['desviacion_estandar_serie'])
         self.assertEqual(serie(data[-2], PH)['n_validos'], 2)
-        self.assertIsNone(serie(data[-1], PH)['VI-I2'])
-        self.assertEqual(data[-1]['VI-I8']['cobertura']['estado_periodo'], 'incompleto')
+        self.assertIsNone(serie(data[-1], PH)['desviacion_estandar_serie'])
+        self.assertEqual(data[-1]['IVI8']['cobertura']['estado_periodo'], 'incompleto')
 
     def test_hora_vacia_entre_registros(self):
         fin = INICIO + timedelta(hours=3)
         data = periodos([INICIO, fin - PASO], {}, INICIO, fin)
         horas = [p for p in data if p['tipo'] == 'horario']
         self.assertEqual(len(horas), 3)
-        self.assertEqual(horas[1]['VI-I8']['cobertura']['motivos_periodo_incompleto'], ['sin_datos'])
+        self.assertEqual(horas[1]['IVI8']['cobertura']['motivos_periodo_incompleto'], ['sin_datos'])
 
     def test_entrada_csv_y_salida_del_analizador(self):
         with TemporaryDirectory() as tmp:
@@ -194,7 +194,7 @@ class IndicadoresTest(unittest.TestCase):
             self.assertEqual(summary['Temperatura']['desv_est'], statistics.stdev([20, 22]))
             section = json.loads((folder / 'resumen_dashboard.json').read_text(encoding='utf-8'))
             section = section['indicadores_investigacion']
-            self.assertEqual(section['version'], 3)
+            self.assertEqual(section['version'], 4)
             self.assertEqual(section['regla_csv_sin_etiqueta'], 'procedencia_del_prototipo')
             self.assertEqual(section['periodos'][0]['parametros']['Temperatura']['filas_sin_lectura_valida'], 1)
             self.assertEqual(section['periodos'][-1]['condicion_declarada'], 'C01')

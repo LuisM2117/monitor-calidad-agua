@@ -11,6 +11,7 @@ from pathlib import Path
 from urllib.error import URLError
 from urllib.parse import urlencode
 from urllib.request import urlopen
+import simulacion
 
 FIELDS = ('pH', 'ORP', 'Turbidez', 'Temperatura')
 
@@ -51,6 +52,29 @@ def verify(folder):
             check(sample[field] == value and sample[field+'_origen'] == origin, 'Dato distinto en CSV y JSON.')
             if value is not None and origin != 'INVALIDO':
                 groups[row['ensayo'],row['reservorio'],field,origin].append((row['fecha_peru'],value))
+    if modeled := data.get('sim_modelo_python'):
+        exported = read_csv(folder, 'sim_modelo_python.csv')
+        original = {tuple(r[k] for k in simulacion.IDENTIDAD):r for r in data['mediciones']}
+        authorized = {(r['trial'],r['reservoir']) for r in data['ensayos_configurados']
+                      if r.get('simulation') == simulacion.MODELO}
+        model_ids = set()
+        check(len(exported)==len(modeled), 'Conteo distinto en la simulación Python.')
+        for point, row in zip(modeled, exported):
+            identity = tuple(point[k] for k in simulacion.IDENTIDAD)
+            sample = original.get(identity)
+            check(sample and identity not in model_ids and
+                  (sample['ensayo'],sample['reservorio']) in authorized and
+                  point['origen']==simulacion.ORIGEN, 'Identidad de simulación Python inválida.')
+            model_ids.add(identity)
+            for column in simulacion.COLUMNAS:
+                value = point[column]
+                check(row[column]==('' if value is None else str(value)), 'Simulación Python distinta en CSV y JSON.')
+            for field in simulacion.CANALES:
+                if point[field] is not None:
+                    check(sample[field] is None or sample[field+'_origen']=='INVALIDO',
+                          'La simulación Python reemplaza una lectura de origen.')
+                    groups[sample['ensayo'],sample['reservorio'],field,simulacion.ORIGEN].append(
+                        (sample['fecha_peru'],point[field]))
     key = lambda r: (r['ensayo'],r['reservorio'],r['variable'],r['origen'])
     check(len(data['series']) == len(groups), 'Cantidad de series incorrecta.')
     for series in data['series']:

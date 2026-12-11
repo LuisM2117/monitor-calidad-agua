@@ -1,12 +1,136 @@
 [
   {
-    "id": "VI-I1", "origin": "REAL", "channel": "3592424", "result": 0.03699, "unit": "pH",
-    "method": "Suma de errores absolutos dividida entre 325 lecturas pos-EMA, ponderada por el tamaño de cada secuencia.",
-    "state": "Banco E01, 27 de noviembre. Soluciones nominales del canal de pH.",
-    "details": ["Tablas 29 y 30 del capítulo III. El DS18B20 requiere verificación independiente.", "ORP y turbidez simulados carecen de error metrológico de sensor físico."]
+    "id": "IVI1",
+    "result": 0.11047,
+    "unit": "pH",
+    "trial_source": "P02",
+    "label": "Error absoluto medio de lectura",
+    "method": "MAE = Σ|pHᵢ − pHᵣₑ𝒻,ᵢ| / N",
+    "origin": "REAL",
+    "state": "Resultado documentado en la tesis · 9 de diciembre de 2026. Archivos originales de banco no disponibles.",
+    "details": [
+      "Cuantifica la magnitud media del error frente a las soluciones de referencia.",
+      "Depende de las soluciones y condiciones ensayadas."
+    ]
   },
   {
-    "id": "VI-I2", "origin": "REAL", "channel": "3592424", "result": 0.04070, "unit": "pH",
+    "id": "IVI2",
+    "result": 0.002408,
+    "unit": "pH",
+    "trial_source": "P02",
+    "label": "Desviación estándar agrupada",
+    "method": "sₚ = √[Σ(nⱼ − 1)sⱼ² / Σ(nⱼ − 1)]",
+    "origin": "REAL",
+    "state": "Resultado documentado en la tesis · 9 de diciembre de 2026. Archivos originales de banco no disponibles.",
+    "details": [
+      "Resume la repetibilidad dentro de las secuencias de banco.",
+      "La dispersión del agua almacenada se informa por separado."
+    ]
+  },
+  {
+    "id": "IVI3",
+    "result": "1,354–1,862",
+    "unit": "V",
+    "trial_source": "P04",
+    "label": "Rango de tensión adaptada al ADC",
+    "method": "[mín(V_ADC), máx(V_ADC)] · β = V_ADC / V_PO",
+    "origin": "REAL",
+    "state": "Resultado documentado en la tesis · 9 de diciembre de 2026. Archivos originales de banco no disponibles.",
+    "details": [
+      "Delimita el intervalo de entrada del ADC caracterizado en banco.",
+      "Factores de división experimental 0,60439 y teórico 0,60."
+    ]
+  },
+  {
+    "id": "IVI4",
+    "result": "3,95 y 3,70",
+    "unit": "mVpp",
+    "trial_source": "P01 · RC-A1 y RC-A2",
+    "label": "Fluctuación de tensión acondicionada",
+    "method": "Vpp = Vmáx − Vmín · reducción = 100(1 − Vpp_RC/Vpp_base)",
+    "origin": "REAL",
+    "state": "Resultado documentado en la tesis · 9 de diciembre de 2026. Archivos originales de banco no disponibles.",
+    "details": [
+      "Mide la fluctuación de tensión en cada secuencia estable.",
+      "Reducción pico a pico por RC 91,25 %. Reducción de dispersión por EMA 61,68 % con α = 0,085."
+    ]
+  },
+  {
+    "id": "IVI5",
+    "result": 0.792916,
+    "unit": "mV/código",
+    "trial_source": "P04",
+    "label": "Paso local de conversión del ADC",
+    "method": "Paso local = ΔV_ref / Δcódigo",
+    "origin": "REAL",
+    "state": "Resultado documentado en la tesis · 9 de diciembre de 2026. Archivos originales de banco no disponibles.",
+    "details": [
+      "Relaciona el cambio de código crudo con el cambio de tensión.",
+      "Aplica al tramo y a la atenuación ensayados."
+    ]
+  },
+  {
+    "id": "IVI6",
+    "result": 35.73,
+    "unit": "mV",
+    "trial_source": "P04",
+    "label": "Diferencia media absoluta ADC–multímetro",
+    "method": "D = Σ|V_ADC,ᵢ − V_multímetro,ᵢ| / N",
+    "origin": "REAL",
+    "state": "Resultado documentado en la tesis · 9 de diciembre de 2026. Archivos originales de banco no disponibles.",
+    "details": [
+      "Cuantifica la magnitud media de la diferencia de indicación.",
+      "Corresponde a los puntos de banco comparados."
+    ]
+  },
+  {
+    "id": "IVI7",
+    "result": 243.412,
+    "unit": "ms",
+    "trial_source": "P04",
+    "label": "Latencia media de despliegue OLED",
+    "method": "Latencia = Σ(t_fin OLED,ᵢ − t_inicio adquisición,ᵢ) / N",
+    "origin": "REAL",
+    "state": "Resultado documentado en la tesis · 9 de diciembre de 2026. Archivos originales de banco no disponibles.",
+    "details": [
+      "Mide el tiempo medio hasta mostrar la lectura del mismo ciclo.",
+      "Incluye el procesamiento y la actualización de la pantalla en la configuración evaluada."
+    ]
+  },
+  {
+    "id": "IVI8",
+    "result": 0.033293,
+    "unit": "Hz",
+    "trial_source": "E02 recuperado",
+    "label": "Frecuencia efectiva de registro · referencia",
+    "method": "f = (N − 1) / (t_último − t_primero)",
+    "origin": "AUTOMATIZADA",
+    "state": "Recalculado en la copia pública de ThingSpeak, redondeado a 6 decimales.",
+    "details": [
+      "Referencia histórica con 8 629 lecturas válidas de pH de ThingSpeak.",
+      "8 629 / 8 640 = 99,87 % de lecturas válidas de pH respecto de la cadencia nominal. El historial contiene 8 637 mensajes."
+    ]
+  },
+  {
+    "id": "IVI1",
+    "historical": true,
+    "origin": "REAL",
+    "channel": "3592424",
+    "result": 0.03699,
+    "unit": "pH",
+    "method": "Suma de errores absolutos dividida entre 325 lecturas pos-EMA, ponderada por el tamaño de cada secuencia.",
+    "state": "Banco E01, 27 de noviembre. Soluciones nominales del canal de pH.",
+    "details": [
+      "Tablas 29 y 30 del capítulo III. El DS18B20 requiere verificación independiente.",
+      "ORP y turbidez simulados carecen de error metrológico de sensor físico."
+    ]
+  },
+  {
+    "id": "IVI2",
+    "origin": "REAL",
+    "channel": "3592424",
+    "result": 0.0407,
+    "unit": "pH",
     "method": "Raíz de las varianzas internas ponderadas por sus grados de libertad. Se agrupan cuatro secuencias pos-EMA.",
     "state": "Banco E01, 27 de noviembre. 325 lecturas de pH.",
     "details": [
@@ -15,36 +139,76 @@
       "pH 6,86 · n 56 · media 6,85850 · MAE 0,01565 · s 0,02818",
       "pH 9,18 · n 102 · media 9,10609 · MAE 0,07391 · s 0,01084",
       "Tabla 31 · primera prueba de banco EMA, 11 lecturas · s de 0,01000 a 0,00505 pH · reducción 49,5 %."
-    ]
+    ],
+    "historical": true
   },
   {
-    "id": "VI-I3", "origin": "REAL", "channel": "3592424", "result": "1,32–1,86", "unit": "V",
+    "id": "IVI3",
+    "origin": "REAL",
+    "channel": "3592424",
+    "result": "1,32–1,86",
+    "unit": "V",
     "method": "Medición con multímetro de la salida PO y de la entrada GPIO34 en tres puntos.",
     "state": "Banco · tabla 32 del capítulo III.",
-    "details": ["Factor del divisor · teórico 0,60 · experimental 0,600–0,605."]
+    "details": [
+      "Factor del divisor · teórico 0,60 · experimental 0,600–0,605."
+    ],
+    "historical": true
   },
   {
-    "id": "VI-I4", "origin": "REAL", "channel": "3592424", "result": "3,30 y 3,10", "unit": "mV pico a pico",
+    "id": "IVI4",
+    "origin": "REAL",
+    "channel": "3592424",
+    "result": "3,30 y 3,10",
+    "unit": "mV pico a pico",
     "method": "Diferencia entre el máximo y el mínimo de cada secuencia de tensión indicada por el ADC.",
     "state": "Banco · tabla 33. Pendiente la comparación aislada con y sin condensadores.",
-    "details": ["Serie 1 · 11 lecturas · 3,30 mV pico a pico.", "Serie 2 · 34 lecturas · 3,10 mV pico a pico."]
+    "details": [
+      "Serie 1 · 11 lecturas · 3,30 mV pico a pico.",
+      "Serie 2 · 34 lecturas · 3,10 mV pico a pico."
+    ],
+    "historical": true
   },
   {
-    "id": "VI-I5", "origin": "TEORICO", "channel": "3592424", "result": null, "unit": "mV/código",
+    "id": "IVI5",
+    "origin": "TEORICO",
+    "channel": "3592424",
+    "result": null,
+    "unit": "mV/código",
     "method": "Dividir el cambio de tensión de referencia por la diferencia de códigos crudos.",
     "state": "Pendiente medir el paso local y la resolución efectiva.",
-    "details": ["ADC SAR · resolución nominal 12 bits · 4096 códigos · atenuación configurada 11 dB."]
+    "details": [
+      "ADC SAR · resolución nominal 12 bits · 4096 códigos · atenuación configurada 11 dB."
+    ],
+    "historical": true
   },
   {
-    "id": "VI-I6", "origin": "REAL", "channel": "3592424", "result": 93.33, "unit": "mV",
+    "id": "IVI6",
+    "origin": "REAL",
+    "channel": "3592424",
+    "result": 93.33,
+    "unit": "mV",
     "method": "Media de las diferencias absolutas entre la indicación del multímetro y la del ESP32.",
     "state": "Banco · tabla 34. Diferencia absoluta máxima de 100 mV.",
-    "details": ["Multímetro → ESP32 → diferencia absoluta (mV)", "1860 → 1780 → 80", "1580 → 1480 → 100", "1320 → 1220 → 100"]
+    "details": [
+      "Multímetro → ESP32 → diferencia absoluta (mV)",
+      "1860 → 1780 → 80",
+      "1580 → 1480 → 100",
+      "1320 → 1220 → 100"
+    ],
+    "historical": true
   },
   {
-    "id": "VI-I7", "origin": "REAL", "channel": "3592424", "result": null, "unit": "ms",
+    "id": "IVI7",
+    "origin": "REAL",
+    "channel": "3592424",
+    "result": null,
+    "unit": "ms",
     "method": "Medir desde el inicio de adquisición hasta el fin de la actualización de esa lectura en OLED.",
     "state": "Pendiente de medición específica de latencia de pantalla.",
-    "details": ["Tiempo de procesamiento experimental independiente · aproximadamente 73,1 ms · apartado 3.2.2."]
+    "details": [
+      "Tiempo de procesamiento experimental independiente · aproximadamente 73,1 ms · apartado 3.2.2."
+    ],
+    "historical": true
   }
 ]

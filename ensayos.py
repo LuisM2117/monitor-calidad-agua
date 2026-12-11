@@ -4,6 +4,7 @@ import re
 from datetime import datetime
 from pathlib import Path
 from canales import canal_valido, read_control
+from simulacion import MODELO
 
 INICIALES = Path(__file__).with_name('ensayos_iniciales.json')
 
@@ -23,11 +24,16 @@ def cargar(path=None, remoto=False, publicar=False):
         if publicar:
             # La configuración del panel reemplaza, por ID, el intervalo inicial.
             # La clasificación de E02 funciona incluso antes del primer Worker.
+            defaults = leer(INICIALES)
             if raw is None:
-                raw = leer(INICIALES)
+                raw = defaults
             elif isinstance(raw,list) and all(isinstance(r,dict) for r in raw):
                 ids = {r.get('trial') for r in raw if isinstance(r.get('trial'),str)}
-                raw = raw + [r for r in leer(INICIALES) if r['trial'] not in ids]
+                models = {r['trial']:r['simulation'] for r in defaults if 'simulation' in r}
+                # El Worker administra fechas y grupos. El modelo reside en Python.
+                raw = [dict({'simulation':models.get(r.get('trial'))}, **r)
+                       if isinstance(r.get('trial'),str) else r for r in raw]
+                raw += [r for r in defaults if r['trial'] not in ids]
     if raw is None:
         return []
     if not isinstance(raw,list):
@@ -38,15 +44,18 @@ def cargar(path=None, remoto=False, publicar=False):
             trial, reservoir, channel, kind = (row[k] for k in ('trial','reservoir','channel','kind'))
             start,end = (datetime.fromisoformat(row[k]) for k in ('start','end'))
             planned = datetime.fromisoformat(row['plannedEnd']) if 'plannedEnd' in row else end if kind=='history' else None
+            simulation = row.get('simulation')
             if (not all(re.fullmatch(r'[A-Z0-9_-]{1,11}', s) for s in (trial,reservoir))
                     or not canal_valido(channel) or kind not in ('live','history') or trial in seen
                     or not (start.tzinfo and end.tzinfo and start < end)
-                    or (planned is not None and not (planned.tzinfo and end <= planned))):
+                    or (planned is not None and not (planned.tzinfo and end <= planned))
+                    or simulation not in (None, MODELO)):
                 raise ValueError()
         except (TypeError, KeyError, ValueError):
             raise ValueError('El catálogo contiene un ensayo inválido o repetido.') from None
         seen.add(trial)
-        result.append(dict(trial=trial,reservoir=reservoir,channel=channel,kind=kind,start=start,end=end,plannedEnd=planned))
+        result.append(dict(trial=trial,reservoir=reservoir,channel=channel,kind=kind,start=start,end=end,
+                           plannedEnd=planned,simulation=simulation))
     for first,second in zip(ordered:=sorted((r for r in result if r['kind']=='history'),
                                            key=lambda r:(r['channel'],r['start'])),ordered[1:]):
         if first['channel']==second['channel'] and first['end'] > second['start']:

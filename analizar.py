@@ -13,6 +13,7 @@ from indicadores import calcular as calcular_indicadores
 from canales import canal_valido, catalog
 from ensayos import Clasificacion, cargar as cargar_ensayos
 from termo import reconstruir
+import simulacion
 
 LIMA = timezone(timedelta(hours=-5), 'Peru UTC-5')
 FIELDS = [(1,'pH','pH','PH'), (2,'ORP','mV','ORP'), (3,'Turbidez','NTU','TURB'), (4,'Temperatura','°C','TEMP')]
@@ -209,10 +210,11 @@ def analyze(feeds, start, end, interval, output, channel, trial=None, demo=False
     output.mkdir(parents=True,exist_ok=True)
     rows=[]; seen=set()
     classification = Clasificacion(trial_catalog,channel)
+    prefix = simulacion.inicio_descarga(classification.records, str(channel), start, end)
     for f in feeds:
         try: t=parse_time(f['created_at'])
         except (ValueError, KeyError, TypeError, AttributeError): continue
-        if not start<=t<end: continue
+        if not prefix<=t<end: continue
         s=tags(f.get('status')); ens=s.get('ENS','SIN_ENSAYO'); res=s.get('RES','SIN_RESERVORIO')
         ens,res=classification.asignar(t,ens,res)
         if trial and ens!=trial.upper(): continue
@@ -227,6 +229,8 @@ def analyze(feeds, start, end, interval, output, channel, trial=None, demo=False
         r.update(ensayo=ens,reservorio=res,status=f.get('status') or '',_t=t)
         rows.append(r)
     rows.sort(key=lambda r:(r['_t'],r['entry_id'] or 0))
+    modeled = simulacion.procesar(rows, classification.records, start, end, interval)
+    rows = [row for row in rows if row['_t'] >= start]
     if not rows: raise NoRecords('No hay registros para el periodo o ensayo seleccionado. Revisa el canal, fechas y Read API Key.')
     cols=['channel_id','entry_id','fecha_peru','ensayo','reservorio']+[k for _,name,_,_ in FIELDS for k in (name,name+'_origen')]
     cols+=['termico_esp32','termico_previo_usb','termico_ph_revision','termico_intervalo_omitido','status']
@@ -251,13 +255,19 @@ def analyze(feeds, start, end, interval, output, channel, trial=None, demo=False
                 r[field] = aliases[r[field]]
         cols.remove('status')
     csvout(output/'datos_limpios.csv',cols,rows)
+    if modeled:
+        csvout(output/'sim_modelo_python.csv',simulacion.COLUMNAS,modeled)
     # Never combine experimental and simulated values, or different trials/reservoirs.
     groups=defaultdict(list); quality_groups=defaultdict(list)
+    modeled_by_id = {tuple(p[k] for k in simulacion.IDENTIDAD): p for p in modeled}
     for r in rows:
         quality_groups[(r['ensayo'],r['reservorio'])].append(r['_t'])
+        model = modeled_by_id.get(tuple(r[k] for k in simulacion.IDENTIDAD))
         for _,name,unit,_ in FIELDS:
             origin=r[name+'_origen']; v=r[name]
             if v is not None and origin!='INVALIDO': groups[(r['ensayo'],r['reservorio'],name,unit,origin)].append((r['_t'],v))
+            if model and model.get(name) is not None:
+                groups[(r['ensayo'],r['reservorio'],name,unit,simulacion.ORIGEN)].append((r['_t'],model[name]))
     stats=[]; hourly=[]; daily=[]; quality=[]; figures=[]; series=[]
     if not groups and not public:
         raise ValueError('El periodo contiene mensajes sin mediciones utilizables.')
@@ -306,6 +316,8 @@ def analyze(feeds, start, end, interval, output, channel, trial=None, demo=False
     )
     dashboard['mediciones'] = [{k:r[k] for k in cols if k!='status'} for r in rows]
     dashboard['sim_termo_retro'] = retro
+    if modeled:
+        dashboard['sim_modelo_python'] = modeled
     if extended:
         dashboard['sim_termo_extension'] = extended
     if thesis:
@@ -338,6 +350,8 @@ def analyze(feeds, start, end, interval, output, channel, trial=None, demo=False
              'calidad_transmision.csv','resumen_dashboard.json']
     if retro:
         files.append('sim_termo_retro.csv')
+    if modeled:
+        files.append('sim_modelo_python.csv')
     report+='<h2>Archivos</h2><p>'+ ' · '.join(f'<a href="{f}">{f}</a>' for f in files)+'</p><p>Los grupos horarios y diarios se forman por hora y fecha calendario de Perú; el primero y último pueden ser parciales. Las tasas requieren cobertura en ambas ventanas de cinco minutos.</p></main></html>'
     (output/'informe.html').write_text(report,encoding='utf-8')
     return dashboard
@@ -377,7 +391,7 @@ def main(base_dir=None):
                    help='Completa las etiquetas de procedencia ausentes en un CSV feeds de este prototipo')
     p.add_argument('--ventana-estabilidad',nargs=3,action='append',default=[],
                    metavar=('CONDICION','INICIO','FIN_EXCLUSIVO'),
-                   help='Evalúa VI-I2 durante una condición declarada. Se puede repetir.')
+                   help='Evalúa la dispersión de la serie durante una condición declarada. Se puede repetir.')
     a=p.parse_args()
     if not canal_valido(a.channel) or a.interval<=0 or (a.hours is not None and (not math.isfinite(a.hours) or a.hours<=0)):
         p.error('Canal numérico, horas e intervalo positivos.')
@@ -406,7 +420,7 @@ def main(base_dir=None):
                 raise ValueError('Cada ventana de estabilidad requiere una condición y fechas en orden.')
             windows.append((label.strip(), left, right))
         keys=catalog() if not (a.demo or a.input_csv) else {}
-        trials=cargar_ensayos(a.trials_file,remoto=not (a.demo or a.input_csv))
+        trials=cargar_ensayos(a.trials_file,remoto=not (a.demo or a.input_csv),publicar=not a.demo)
         key=keys.get(a.channel,'')
         if not key and not a.all_channels and not (a.demo or a.input_csv) and len(keys) == 1:
             if not any(os.getenv(name) for name in ('THINGSPEAK_CHANNEL_ID','THINGSPEAK_CHANNELS_JSON','AGUA_CONTROL_URL')):
@@ -419,11 +433,11 @@ def main(base_dir=None):
         elif not a.input_csv and not a.all_channels:
             if not key and not a.non_interactive: key=getpass.getpass('Pega tu Read API Key de ThingSpeak (no se muestra al escribir): ').strip()
             if not key: raise ValueError('Falta la Read API Key. El canal privado requiere esa clave.')
-            feeds=download(a.channel,key,start,end,fresh_tail=not a.end)
+            feeds=download(a.channel,key,simulacion.inicio_descarga(trials,a.channel,start,end),end,fresh_tail=not a.end)
         out=a.output or (base_dir or Path(__file__).resolve().parent)/('PRUEBA_SINTETICA' if a.demo else 'resultados')/datetime.now(LIMA).strftime('%Y%m%d_%H%M%S_%f')
         if a.all_channels:
             for channel, read_key in keys.items():
-                entries=download(channel,read_key,start,end,fresh_tail=not a.end)
+                entries=download(channel,read_key,simulacion.inicio_descarga(trials,channel,start,end),end,fresh_tail=not a.end)
                 try:
                     result=analyze(entries,start,end,a.interval,out/channel,channel,a.trial,
                                    public=a.public_data,stability_windows=windows,trial_catalog=trials)

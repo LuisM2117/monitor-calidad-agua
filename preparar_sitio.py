@@ -17,6 +17,7 @@ from analizar import LIMA, NoRecords, analyze, download, parse_time
 from canales import HISTORICO, canal_valido, catalog, control_url, local_catalog
 from ensayos import cargar as cargar_ensayos
 from verificar import fetch_latest, verify, verify_latest
+from simulacion import inicio_descarga
 
 ROOT = Path(__file__).resolve().parent
 WEB_ASSETS = ('estilo.css','plotly.min.js','investigacion.js','vistas.js','app.js')
@@ -90,7 +91,8 @@ def load_evidence(path):
         output=[]
         for item in items:
             result=item['result']
-            if (item['id'] not in {f'VI-I{i}' for i in range(1,9)} or
+            code=item['id'].replace('VI-I','IVI')
+            if (code not in {f'IVI{i}' for i in range(1,9)} or
                 item['origin'] not in ('REAL','SIM','TEORICO','AUTOMATIZADA') or
                 type(result) not in (str,float,int,type(None)) or
                 len(str(result))>80 or
@@ -101,12 +103,15 @@ def load_evidence(path):
                 'trial' in item and not re.fullmatch(r'[A-Z0-9_-]{1,11}',item['trial'])):
                 raise ValueError()
             if ('label' in item and (not isinstance(item['label'],str) or not 0<len(item['label'])<=130)
+                or 'trial_source' in item and (not isinstance(item['trial_source'],str) or not 0<len(item['trial_source'])<=80)
+                or 'historical' in item and type(item['historical']) is not bool
                 or 'details' in item and (not isinstance(item['details'],list) or len(item['details'])>12 or
                         any(not isinstance(detail,str) or not 0<len(detail)<=200 for detail in item['details']))):
                 raise ValueError()
-            output.append({k:item[k] for k in ('id','result','origin','method','state','unit','channel','trial','label','details') if k in item})
+            output.append({k:item[k] for k in ('result','origin','method','state','unit','channel','trial',
+                                             'label','details','trial_source','historical') if k in item} | {'id':code})
         return output
-    except (OSError,TypeError,ValueError,KeyError):
+    except (OSError,TypeError,ValueError,KeyError,AttributeError):
         raise ValueError('Archivo de evidencia inválido. Revisa indicador, resultado y procedencia.') from None
 
 
@@ -131,7 +136,8 @@ def build_live(staging, args):
         folder = 'datos' if channel == primary else 'datos/canales/'+channel
         available = False
         try:
-            feeds = download(channel,key,start,end,fresh_tail=not args.end,window_hours=24*180)
+            prefix = inicio_descarga(trials,channel,start,end)
+            feeds = download(channel,key,prefix,end,fresh_tail=not args.end,window_hours=24*180)
             latest = fetch_latest(channel,key) if args.verify_latest and (feeds or channel==primary) else None
             if (latest is not None and start <= parse_time(latest['created_at']) < end and
                     not any(f['entry_id']==latest['entry_id'] for f in feeds)):
