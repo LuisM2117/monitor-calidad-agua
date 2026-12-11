@@ -1,6 +1,6 @@
 # Monitor de calidad del agua
 
-Analizador y dashboard del prototipo ESP32 de la Universidad Nacional de Ingeniería del Perú. El canal 3592424 transmite pH filtrado, ORP en mV, turbidez en NTU y temperatura en °C. El firmware declara la procedencia de cada campo. En el montaje actual, pH y temperatura provienen de sensores y ORP y turbidez de potenciómetros.
+Analizador y dashboard del prototipo ESP32 de la Universidad Nacional de Ingeniería del Perú. El canal 3592424 registra pH filtrado y temperatura medidos. El historial también contiene ORP y turbidez simulados por el firmware. En E04, Python deriva ambos parámetros como un escenario sintético a partir de las mediciones físicas y las marcas de adquisición.
 
 ## Análisis local
 
@@ -27,7 +27,7 @@ Abre [el dashboard local](http://localhost:8000). Para construirlo con una desca
 
 Los intervalos incluyen el inicio y excluyen el fin. Las fechas sin zona horaria se interpretan en hora de Perú (UTC−5). El promedio, los extremos y sus horas se calculan por ensayo, reservorio, variable y procedencia. En caso de empate se informa la primera hora del extremo. Las etiquetas desconocidas se mantienen separadas. Los valores inválidos se conservan en el historial y se excluyen de los estadísticos.
 
-En Gráficas, el periodo rápido termina al final de la consulta publicada. Puede seleccionarse un intervalo exacto, ampliar una variable, arrastrar para hacer zoom, elegir la mano para desplazarse y descargar el PNG o los datos del intervalo visible. Las demás pestañas resumen el periodo completo del grupo. El reloj de la última transmisión y el de la última generación son independientes.
+En Gráficas, el periodo rápido termina al final de la consulta publicada. Puede seleccionarse un intervalo exacto, ampliar una variable, arrastrar para hacer zoom, elegir la mano para desplazarse y descargar el PNG o los datos del intervalo visible. Resumen general toma la última lectura válida de cada parámetro y tabula la vista seleccionada por procedencia. El reloj de la última transmisión y el de la última generación son independientes.
 
 El selector de continuidad se aplica a las cuatro gráficas y a sus vistas ampliadas. **Continuidad real** es el modo inicial. Conserva los cortes por lecturas nulas o inválidas, por cambios de procedencia y por separaciones mayores a 1,5 veces el intervalo nominal (45 s con muestras de 30 s). **Línea conectada** indica con un tramo gris discontinuo la falta de mediciones válidas entre dos lecturas consecutivas de la misma procedencia. La leyenda distingue **REAL** (círculos), **SIM** (rombos) y **Sin datos**. Los tramos son visuales y el CSV conserva las filas originales, incluidas las marcadas como inválidas.
 
@@ -93,7 +93,15 @@ Si una campaña continúa en otro canal, registra un ID de tramo distinto y docu
 
 El dashboard incluye VD y VI, periodos horarios, franjas de seis horas en Perú, ciclos de 24 h anclados al inicio declarado, días calendario, ensayo completo e intervalos personalizados. D2 informa amplitud y cambio neto por separado. Las tasas de ORP, pH y turbidez usan dos ventanas de cinco minutos y la distancia entre sus tiempos medios. La pendiente de regresión se indica por separado. El análisis pH–temperatura usa pares reales y puede exportarse con los indicadores.
 
-Los indicadores instrumentales quedan visibles como pendientes hasta disponer de evidencia. Una publicación puede incluir un archivo revisado `evidencia_investigacion.json`, o recibirlo mediante `--evidence-file`. Es una lista de resultados aprobados. Cada fila necesita `id` (VI-I1, I3, I4, I5, I6 o I7), `result`, `unit`, `method`, `origin` (REAL, SIM, TEORICO o AUTOMATIZADA) y `state`. `channel` y `trial` son opcionales para acotar su aplicación. Usa `[]` hasta tener resultados. Su contenido aprobado pasa al sitio público.
+La pestaña **Variable independiente (VI)** muestra IVI1–IVI8 y el historial de banco. IVI8 distingue la referencia de E02 de la frecuencia calculada para el periodo seleccionado. La variable dependiente usa IVD1–IVD8. El archivo `evidencia_investigacion.json` o la opción `--evidence-file` proporcionan `id`, `result`, `unit`, `method`, `origin` (REAL, SIM, TEORICO o AUTOMATIZADA) y `state`. Los campos opcionales `trial_source`, `details` y `historical` identifican el ensayo, las observaciones y la evidencia histórica. El contenido de este archivo se incluye en el sitio.
+
+En **Estadísticos descriptivos**, la comparación de E02 y E04 usa intervalos de igual duración desde el inicio de cada ensayo. La disponibilidad usa oportunidades de registro ocupadas. La cobertura de análisis usa oportunidades con datos físicos elegibles. Los CSV conservan los mensajes adicionales con su identidad original.
+
+### Simulación externa de E04
+
+`ensayos_iniciales.json` habilita `"simulation": "tesis_v1"` para E04/R04 a partir del 9 de diciembre de 2026 a las 23:00 PET. El mismo campo activa el modelo para un ensayo de un catálogo local explícito. Python consulta desde el comienzo del ensayo cuando una descarga empieza después y aplica el recorte una vez integrado el estado. Para reanalizar un CSV, incluye la primera oportunidad nominal del ensayo.
+
+El CSV `datos_limpios.csv` conserva los campos de origen. El CSV `sim_modelo_python.csv` contiene los resultados derivados por registro y el código `SIM_MODELO_PYTHON`. Consulta las fórmulas, la política de discontinuidades y el cotejo experimental en [ACTUALIZACION_DASHBOARD_TESIS.md](ACTUALIZACION_DASHBOARD_TESIS.md).
 
 ### Orden de despliegue
 
