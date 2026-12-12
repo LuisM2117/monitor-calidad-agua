@@ -706,16 +706,56 @@ function renderSystem() {
   const q=viewQuality();
   facts('system',[['Intervalo nominal',data.intervalo_nominal_s+' s'],['Mensajes recibidos',fmt(q.mensajes)],['Pérdidas estimadas',fmt(q.perdidos_estimados)],['Cobertura estimada',fmt(q.cobertura_tramo_observado_pct_aprox)+' %'],['Mayor separación',fmt(q.mayor_separacion_s)+' s'],['Último mensaje · Perú',dateLabel(q.ultimo_registro)],['Último análisis exitoso · Perú',dateLabel(data.generado_peru)]]);
 }
+function renderATC() {
+  const code=$('atc-trial').value;
+  const trial=code==='E02'?data.corte_tesis:data.ensayos_configurados?.find(t=>t.trial===code);
+  const tCal=$('atc-tcal').valueAsNumber, iso=$('atc-iso').valueAsNumber;
+  const status=$('atc-status'), csv=$('atc-csv'), plot=$('atc-plot');
+  $('atc-stats').replaceChildren();
+  csv.disabled=true;
+  function empty(message) {
+    status.textContent=message;
+    plot.hidden=true;
+    if (plot.data) Plotly.purge(plot);
+  }
+  if (!Atc.parameters(tCal,iso)) return empty('Ingresa una temperatura superior a −273,15 °C y un pH isopotencial entre 0 y 14.');
+  if (!trial || (code==='E02' && !trial.complete)) return empty('La publicación no contiene el corte requerido de '+code+'.');
+  const {pairs,excluded,invalid,signedMean,absoluteMean,max,p95}=Atc.analyze(
+    Investigacion.unique(data.mediciones),trial,tCal,iso,data.intervalo_nominal_s*1000);
+  if (!pairs.length) return empty('El ensayo seleccionado carece de pares físicos válidos.');
+  status.textContent=code+' · '+dateLabel(pairs[0].fecha_peru)+' a '+dateLabel(pairs.at(-1).fecha_peru)+
+    ' (Perú). '+fmt(pairs.length)+' pares válidos. Exclusiones por intervención · '+fmt(excluded)+
+    '. Registros sin par válido · '+fmt(invalid)+'.';
+  facts('atc-stats',[['Δ media',researchFmt(signedMean,5)+' pH'],['Media de |Δ|',researchFmt(absoluteMean,5)+' pH'],
+    ['Máxima |Δ|',researchFmt(max,5)+' pH'],['P95 de |Δ|',researchFmt(p95,5)+' pH']]);
+  const x=[], original=[], atc=[];
+  for (const [index,p] of pairs.entries()) {
+    if (index && pairs[index-1].segmento!==p.segmento) {
+      x.push(null); original.push(null); atc.push(null);
+    }
+    x.push(p.fecha_peru.slice(0,19)); original.push(p.ph_original); atc.push(p.ph_atc_teorico);
+  }
+  plot.hidden=false;
+  Plotly.react(plot,[
+    {x,y:original,mode:'lines',name:'pH original registrado',line:{color:'#143d60'},connectgaps:false},
+    {x,y:atc,mode:'lines',name:'pH derivado por ATC',line:{color:'#b44d17',dash:'dash'},connectgaps:false},
+  ],{margin:{l:50,r:16,t:22,b:48},legend:{orientation:'h',y:1.1},xaxis:{title:'Hora de Perú',type:'date'},yaxis:{title:'pH'}},
+    {responsive:true,displaylogo:false});
+  csv.disabled=false;
+  csv.onclick=()=>downloadCSV(pairs,Object.keys(pairs[0]),code+'-ph-atc.csv');
+}
 function openTab(name) {
   active=name;
   document.querySelectorAll('[data-tab]').forEach(b=>{
     const shown=b.dataset.tab===name;
     $(b.dataset.tab).hidden=!shown;
-    if(shown){ b.setAttribute('aria-current','page'); $('title').textContent=b.textContent; }
+    if(shown){ b.setAttribute('aria-current','page'); $('title').textContent=name==='atc'?'Análisis de compensación térmica del pH':b.textContent; }
     else b.removeAttribute('aria-current');
   });
+  for (const id of ['period','group-label','group-quick']) $(id).hidden=name==='atc';
   if(pendingData && (name==='resumen' || name==='estado')){ applyPending(); return; }
-  if(data) ({resumen:renderOverview,graficas:renderCharts,indicadores:renderResearch,historial:renderHistory,estado:renderSystem})[name]();
+  if(data) ({resumen:renderOverview,graficas:renderCharts,indicadores:renderResearch,historial:renderHistory,
+    estado:renderSystem,atc:renderATC})[name]();
 }
 function viewQuality() {
   const group=currentView();
@@ -848,6 +888,9 @@ function init() {
     } catch (error) { $('period-error').textContent=error.message; }
   };
   document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>openTab(b.dataset.tab));
+  $('atc-form').onsubmit=e=>{e.preventDefault(); if(data) renderATC();};
+  $('atc-trial').onchange=()=>{if(data) renderATC();};
+  for (const id of ['atc-tcal','atc-iso']) $(id).oninput=()=>{$('atc-csv').disabled=true;};
   $('see-all').onclick=()=>openTab('graficas');
   for (const id of ['bucket','research-dimension-vd','research-fit'])
     $(id).onchange=()=>{ if(data) renderResearchPanel(); };

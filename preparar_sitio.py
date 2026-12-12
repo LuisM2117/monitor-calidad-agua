@@ -20,7 +20,7 @@ from verificar import fetch_latest, verify, verify_latest
 from simulacion import inicio_descarga
 
 ROOT = Path(__file__).resolve().parent
-WEB_ASSETS = ('estilo.css','plotly.min.js','investigacion.js','vistas.js','app.js')
+WEB_ASSETS = ('estilo.css','plotly.min.js','investigacion.js','vistas.js','atc.js','app.js')
 
 
 def build_assets(staging, source):

@@ -38,6 +38,7 @@
   <script defer src="plotly.min.js"></script>
   <script defer src="investigacion.js"></script>
   <script defer src="vistas.js"></script>
+  <script defer src="atc.js"></script>
   <script defer src="app.js"></script>
 </head>
 <body>
@@ -46,13 +47,14 @@
     <button data-tab="resumen" aria-current="page">Resumen general</button>
     <button data-tab="graficas">Gráficas</button><button data-tab="indicadores">Indicadores de investigación</button>
     <button data-tab="historial">Historial de mediciones</button><button data-tab="estado">Estado del sistema</button>
+    <button data-tab="atc">Compensación térmica del pH</button>
   </div></nav>
   <main class="wrap">
     <div class="heading"><div><p class="eyebrow" id="source">ESTACIÓN DE MONITOREO</p><h1 id="title">Resumen general</h1><p id="period"></p></div>
     <div>
       <label hidden id="channel-label">Canal de ThingSpeak<select id="channel"></select></label>
-      <label>Vista de mediciones<select id="group" disabled aria-label="Vista de mediciones"></select></label>
-      <div class="quick"><button type="button" id="period-new" disabled>Nuevo periodo</button>
+      <label id="group-label">Vista de mediciones<select id="group" disabled aria-label="Vista de mediciones"></select></label>
+      <div class="quick" id="group-quick"><button type="button" id="period-new" disabled>Nuevo periodo</button>
         <button type="button" id="period-edit" hidden>Editar periodo</button></div>
       <a id="manage-trials" hidden rel="noreferrer">Gestionar ensayos</a>
     </div></div>
@@ -150,6 +152,21 @@
           <div id="comparison-results" class="scroll"></div>
         </details>
       </section>
+    </section>
+    <section id="atc" hidden aria-label="Análisis de compensación térmica del pH">
+      <div class="panel">
+        <form id="atc-form" class="controls">
+          <label>Ensayo<select id="atc-trial"><option value="E04">E04 · hasta el último registro disponible</option><option value="E02">E02 · corte de tesis</option></select></label>
+          <label>Temperatura de calibración supuesta (°C)<input id="atc-tcal" type="number" step="any" value="25" required></label>
+          <label>pH isopotencial supuesto<input id="atc-iso" type="number" min="0" max="14" step="any" value="7" required></label>
+          <button class="primary" type="submit">Calcular</button>
+          <button type="button" id="atc-csv" disabled>Exportar CSV derivado</button>
+        </form>
+        <p id="atc-status" role="status"></p>
+        <p>La ATC estima el efecto ideal de la temperatura sobre la pendiente del electrodo. Su exactitud requiere una referencia independiente.</p>
+        <div id="atc-stats" class="facts"></div>
+        <div id="atc-plot" class="plot" aria-label="Comparación de pH registrado y pH con ATC"></div>
+      </div>
     </section>
     <section id="historial" hidden><div class="panel"><div class="panel-head"><h2>Mensajes recibidos</h2><button id="history-csv">Descargar CSV del grupo</button></div><div class="scroll" id="records"></div><div class="pager"><button id="prev">Anterior</button><span id="page"></span><button id="next">Siguiente</button></div></div></section>
     <section id="estado" hidden><div class="panel"><h2>Continuidad de transmisión</h2><div id="system" class="facts"></div><p>La pérdida se estima entre mensajes del mismo grupo cuando su separación supera 1,5 veces el intervalo nominal. El canal registra transmisiones y permite observar huecos en la serie.</p></div>
