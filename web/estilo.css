@@ -34,3 +34,7 @@ main{min-height:72vh;padding:2.2rem 0 3rem}.heading,.panel-head,footer .wrap{jus
 #comparison-hours{width:8rem}
 #comparison-results th{white-space:normal}
 #comparison-results td,#comparison-results th{padding-inline:.5rem}
+#views-dialog{width:min(95vw,34rem)}
+#views-list{list-style:none;margin:.8rem 0;padding:0}
+#views-list li{display:flex;justify-content:space-between;align-items:center;gap:.75rem;border-top:1px solid var(--line);padding:.6rem 0}
+#views-list small{display:block}

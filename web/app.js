@@ -20,6 +20,7 @@ let retroById = new Map(), modelById = new Map();
 let chartBounds, chartOrigin;
 let thesis, thesisRows = [], chartSource, documented=[], editingPeriod;
 const currentView=()=>groups[Number($('group').value)];
+let viewCatalog=[], hiddenViewKeys=new Set();
 const analysisRows=()=>thesis?.complete && $('research-base').value==='thesis'?thesisRows:rows;
 const sourceLabel=()=>analysisRows()===thesisRows?'Corte verificado de la tesis':'Historial actualizado';
 const exclusion = r=>Investigacion.intervention(Date.parse(r.fecha_peru),documented)?.label || '';
@@ -707,8 +708,11 @@ function renderSystem() {
   facts('system',[['Intervalo nominal',data.intervalo_nominal_s+' s'],['Mensajes recibidos',fmt(q.mensajes)],['Pérdidas estimadas',fmt(q.perdidos_estimados)],['Cobertura estimada',fmt(q.cobertura_tramo_observado_pct_aprox)+' %'],['Mayor separación',fmt(q.mayor_separacion_s)+' s'],['Último mensaje · Perú',dateLabel(q.ultimo_registro)],['Último análisis exitoso · Perú',dateLabel(data.generado_peru)]]);
 }
 function renderATC() {
-  const code=$('atc-trial').value;
-  const trial=code==='E02'?data.corte_tesis:data.ensayos_configurados?.find(t=>t.trial===code);
+  const group=currentView(), official=thesis?.complete;
+  const view=official?thesis:{
+    channel:data.canal,start:chartBounds[0],end:chartBounds[1],
+    interventions:documented.map(i=>({...i,trial:data.corte_tesis.trial,reservoir:data.corte_tesis.reservoir})),
+  };
   const tCal=$('atc-tcal').valueAsNumber, iso=$('atc-iso').valueAsNumber;
   const status=$('atc-status'), csv=$('atc-csv'), plot=$('atc-plot');
   $('atc-stats').replaceChildren();
@@ -719,11 +723,11 @@ function renderATC() {
     if (plot.data) Plotly.purge(plot);
   }
   if (!Atc.parameters(tCal,iso)) return empty('Ingresa una temperatura superior a −273,15 °C y un pH isopotencial entre 0 y 14.');
-  if (!trial || (code==='E02' && !trial.complete)) return empty('La publicación no contiene el corte requerido de '+code+'.');
   const {pairs,excluded,invalid,signedMean,absoluteMean,max,p95}=Atc.analyze(
-    Investigacion.unique(data.mediciones),trial,tCal,iso,data.intervalo_nominal_s*1000);
-  if (!pairs.length) return empty('El ensayo seleccionado carece de pares físicos válidos.');
-  status.textContent=code+' · '+dateLabel(pairs[0].fecha_peru)+' a '+dateLabel(pairs.at(-1).fecha_peru)+
+    rows,view,tCal,iso,data.intervalo_nominal_s*1000);
+  if (!pairs.length) return empty('La vista seleccionada carece de pares físicos válidos.');
+  const source=official?' · corte de tesis':thesis?' · historial disponible':'';
+  status.textContent=group.label+source+' · '+dateLabel(pairs[0].fecha_peru)+' a '+dateLabel(pairs.at(-1).fecha_peru)+
     ' (Perú). '+fmt(pairs.length)+' pares válidos. Exclusiones por intervención · '+fmt(excluded)+
     '. Registros sin par válido · '+fmt(invalid)+'.';
   facts('atc-stats',[['Δ media',researchFmt(signedMean,5)+' pH'],['Media de |Δ|',researchFmt(absoluteMean,5)+' pH'],
@@ -742,7 +746,7 @@ function renderATC() {
   ],{margin:{l:50,r:16,t:22,b:48},legend:{orientation:'h',y:1.1},xaxis:{title:'Hora de Perú',type:'date'},yaxis:{title:'pH'}},
     {responsive:true,displaylogo:false});
   csv.disabled=false;
-  csv.onclick=()=>downloadCSV(pairs,Object.keys(pairs[0]),code+'-ph-atc.csv');
+  csv.onclick=()=>downloadCSV(pairs,Object.keys(pairs[0]),viewId(group)+'-ph-atc.csv');
 }
 function openTab(name) {
   active=name;
@@ -752,7 +756,6 @@ function openTab(name) {
     if(shown){ b.setAttribute('aria-current','page'); $('title').textContent=name==='atc'?'Análisis de compensación térmica del pH':b.textContent; }
     else b.removeAttribute('aria-current');
   });
-  for (const id of ['period','group-label','group-quick']) $(id).hidden=name==='atc';
   if(pendingData && (name==='resumen' || name==='estado')){ applyPending(); return; }
   if(data) ({resumen:renderOverview,graficas:renderCharts,indicadores:renderResearch,historial:renderHistory,
     estado:renderSystem,atc:renderATC})[name]();
@@ -769,22 +772,54 @@ function viewQuality() {
     ultimo_registro:rows.at(-1)?.fecha_peru,intervalos_mayores_1_5x:info.gaps};
 }
 
-function populateViews(preferred) {
+function populateViews(preferred, focusKey) {
   let periods=[];
   try { periods=Vistas.read(localStorage); } catch {
     $('message').textContent='El navegador no pudo leer los periodos guardados.';
     $('message').hidden=false;
   }
   const trials=data.calidad.map(r=>({...r,key:'trial/'+r.ensayo+'/'+r.reservorio,kind:'trial',
-    label:r.ensayo+' / '+r.reservorio}));
-  groups=[{key:'channel',kind:'full',label:'Historial completo del canal'},...trials,
+    label:Vistas.trialLabel(r.ensayo,r.reservorio)}));
+  viewCatalog=[{key:'channel',kind:'full',label:'Historial completo del canal'},...trials,
     ...periods.filter(p=>p.channel===String(data.canal)).map(period=>({key:'period/'+period.id,kind:'period',period,label:period.name}))];
+  try { hiddenViewKeys=Vistas.hiddenViews(localStorage,String(data.canal)); } catch {
+    hiddenViewKeys=new Set();
+    $('message').textContent='El navegador no pudo leer las vistas ocultas.';
+    $('message').hidden=false;
+  }
+  const {views,index}=Vistas.visibleViews(viewCatalog,hiddenViewKeys,preferred);
+  groups=views;
   $('group').replaceChildren(...groups.map((v,i)=>new Option(v.label,i)));
-  const index=groups.findIndex(a=>a.key===preferred);
-  const latest=groups.findIndex(g=>g.key==='trial/E04/R04');
-  $('group').selectedIndex=index>=0?index:latest>=0?latest:trials.length?1:0;
-  $('group').disabled=$('period-new').disabled=false;
+  $('group').selectedIndex=index;
+  $('group').disabled=$('period-new').disabled=$('views-manage').disabled=false;
   $('group').onchange();
+  if ($('views-dialog').open) renderViewManager(focusKey);
+}
+
+function renderViewManager(focusKey) {
+  let focus;
+  const choices=viewCatalog.filter(view=>view.kind!=='full');
+  $('views-list').replaceChildren(...choices.map(view=>{
+    const hidden=hiddenViewKeys.has(view.key);
+    const item=el('li'), name=el('div');
+    const action=button(hidden?'Mostrar':'Ocultar',()=>{
+      try {
+        Vistas.setHidden(localStorage,String(data.canal),view.key,!hidden);
+      } catch {
+        $('views-status').textContent='El navegador no pudo guardar la preferencia.';
+        return;
+      }
+      populateViews(currentView().key,view.key);
+      $('views-status').textContent=view.label+(hidden?' vuelve a estar en el selector.':' se quitó del selector.');
+    });
+    action.setAttribute('aria-label',(hidden?'Mostrar ':'Ocultar ')+view.label);
+    if (view.key===focusKey) focus=action;
+    name.append(el('strong',view.label),el('small',hidden?'Oculta':'En el selector'));
+    item.append(name,action);
+    return item;
+  }));
+  if (!choices.length) $('views-list').append(el('li','No hay vistas adicionales en este canal.'));
+  focus?.focus();
 }
 
 function editPeriod(period) {
@@ -870,6 +905,12 @@ function init() {
   };
   $('period-new').onclick=()=>editPeriod();
   $('period-edit').onclick=()=>editPeriod(currentView().period);
+  $('views-manage').onclick=()=>{
+    $('views-status').textContent='';
+    renderViewManager();
+    $('views-dialog').showModal();
+  };
+  $('views-close').onclick=()=>$('views-dialog').close();
   $('period-cancel').onclick=()=>$('period-dialog').close();
   $('period-delete').onclick=()=>{
     try {
@@ -889,7 +930,6 @@ function init() {
   };
   document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>openTab(b.dataset.tab));
   $('atc-form').onsubmit=e=>{e.preventDefault(); if(data) renderATC();};
-  $('atc-trial').onchange=()=>{if(data) renderATC();};
   for (const id of ['atc-tcal','atc-iso']) $(id).oninput=()=>{$('atc-csv').disabled=true;};
   $('see-all').onclick=()=>openTab('graficas');
   for (const id of ['bucket','research-dimension-vd','research-fit'])

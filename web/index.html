@@ -54,8 +54,9 @@
     <div>
       <label hidden id="channel-label">Canal de ThingSpeak<select id="channel"></select></label>
       <label id="group-label">Vista de mediciones<select id="group" disabled aria-label="Vista de mediciones"></select></label>
-      <div class="quick" id="group-quick"><button type="button" id="period-new" disabled>Nuevo periodo</button>
-        <button type="button" id="period-edit" hidden>Editar periodo</button></div>
+      <div class="quick"><button type="button" id="period-new" disabled>Nuevo periodo</button>
+        <button type="button" id="period-edit" hidden>Editar periodo</button>
+        <button type="button" id="views-manage" disabled>Gestionar vistas</button></div>
       <a id="manage-trials" hidden rel="noreferrer">Gestionar ensayos</a>
     </div></div>
     <p role="status" id="message">Cargando mediciones…</p>
@@ -156,7 +157,6 @@
     <section id="atc" hidden aria-label="Análisis de compensación térmica del pH">
       <div class="panel">
         <form id="atc-form" class="controls">
-          <label>Ensayo<select id="atc-trial"><option value="E04">E04 · hasta el último registro disponible</option><option value="E02">E02 · corte de tesis</option></select></label>
           <label>Temperatura de calibración supuesta (°C)<input id="atc-tcal" type="number" step="any" value="25" required></label>
           <label>pH isopotencial supuesto<input id="atc-iso" type="number" min="0" max="14" step="any" value="7" required></label>
           <button class="primary" type="submit">Calcular</button>
@@ -171,6 +171,12 @@
     <section id="historial" hidden><div class="panel"><div class="panel-head"><h2>Mensajes recibidos</h2><button id="history-csv">Descargar CSV del grupo</button></div><div class="scroll" id="records"></div><div class="pager"><button id="prev">Anterior</button><span id="page"></span><button id="next">Siguiente</button></div></div></section>
     <section id="estado" hidden><div class="panel"><h2>Continuidad de transmisión</h2><div id="system" class="facts"></div><p>La pérdida se estima entre mensajes del mismo grupo cuando su separación supera 1,5 veces el intervalo nominal. El canal registra transmisiones y permite observar huecos en la serie.</p></div>
       <div class="panel"><h2>Archivos del análisis completo</h2><div id="files" class="downloads"></div></div></section>
+    <dialog id="views-dialog" aria-labelledby="views-title">
+      <div class="panel-head"><h2 id="views-title">Gestionar vistas de mediciones</h2><button type="button" id="views-close">Cerrar</button></div>
+      <p>Oculta o recupera una vista del selector en este navegador. Las mediciones siguen disponibles en el historial completo.</p>
+      <ul id="views-list"></ul>
+      <p id="views-status" role="status"></p>
+    </dialog>
     <dialog id="period-dialog"><h2 id="period-title"></h2>
       <form id="period-form" class="controls">
         <label>Nombre<input id="period-name" maxlength="100" required></label>

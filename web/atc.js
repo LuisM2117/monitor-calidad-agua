@@ -9,17 +9,21 @@ const Atc = (() => {
     return phIso + (ph - phIso) * ((tCal + 273.15) / (temp + 273.15));
   }
 
-  function analyze(records, trial, tCal, phIso, step) {
+  function analyze(records, view, tCal, phIso, step) {
     if (!parameters(tCal,phIso)) throw new RangeError('Parámetros de calibración inválidos.');
-    const start=Date.parse(trial.start), end=Date.parse(trial.end);
-    const interventions=(trial.interventions||[]).map(i=>[Date.parse(i.start),Date.parse(i.end)]);
+    const stamp=value=>typeof value==='number'?value:Date.parse(value);
+    const start=stamp(view.start), end=stamp(view.end);
+    const interventions=(view.interventions||[]).map(i=>({...i,start:stamp(i.start),end:stamp(i.end)}));
+    const sameGroup=(a,b)=>a.ensayo===b.ensayo && a.reservorio===b.reservorio;
     const pairs=[];
     let excluded=0, invalid=0, previous=null, segment=0;
     for (const r of records) {
       const t=Date.parse(r.fecha_peru);
-      if (r.channel_id!==trial.channel || r.ensayo!==trial.trial || r.reservorio!==trial.reservoir ||
-          !(start<=t && t<end) || (trial.entry_ranges && !trial.entry_ranges.some(([a,b])=>a<=r.entry_id && r.entry_id<=b))) continue;
-      if (interventions.some(([a,b])=>a<=t && t<b)) {
+      if (String(r.channel_id)!==String(view.channel) || (view.trial && r.ensayo!==view.trial) ||
+          (view.reservoir && r.reservorio!==view.reservoir) || !(start<=t && t<end) ||
+          (view.entry_ranges && !view.entry_ranges.some(([a,b])=>a<=r.entry_id && r.entry_id<=b))) continue;
+      const affects=i=>!i.trial || (r.ensayo===i.trial && r.reservorio===i.reservoir);
+      if (interventions.some(i=>i.start<=t && t<i.end && affects(i))) {
         excluded++;
         previous=null;
         continue;
@@ -31,9 +35,9 @@ const Atc = (() => {
         previous=null;
         continue;
       }
-      if (previous===null || t-previous<.5*step || t-previous>1.5*step ||
-          interventions.some(([a,b])=>previous<b && t>=a)) segment++;
-      previous=t;
+      if (previous===null || !sameGroup(previous.row,r) || t-previous.t<.5*step || t-previous.t>1.5*step ||
+          interventions.some(i=>previous.t<i.end && t>=i.start && affects(i))) segment++;
+      previous={t,row:r};
       const phAtc=derive(r.pH,r.Temperatura,tCal,phIso);
       pairs.push({ensayo:r.ensayo,channel_id:r.channel_id,entry_id:r.entry_id,fecha_peru:r.fecha_peru,
         temperatura_c:r.Temperatura,ph_original:r.pH,ph_atc_teorico:phAtc,delta_ph:phAtc-r.pH,

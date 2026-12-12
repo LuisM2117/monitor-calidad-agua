@@ -37,3 +37,15 @@ test('excluye intervenciones, valores inválidos y filas fuera del corte',()=>{
   assert(changed.pairs[0].ph_atc_teorico<result.pairs[0].ph_atc_teorico);
   assert.equal(analyze(rows,{...trial,reservoir:'R04'},25,7,30000).pairs.length,0);
 });
+
+test('ATC acepta un periodo transversal, sin unir ensayos ni aplicarles intervenciones ajenas',()=>{
+  const e04={ensayo:'E04',reservorio:'R04'};
+  const rows=[row(1,0),row(2,30),row(3,30,e04),row(4,60),row(5,90,e04),row(6,120,e04),
+    row(7,150,{...e04,channel_id:'5000'})];
+  const custom={channel:'3592424',start:start+30_000,end:start+150_000,
+    interventions:[{start:start+30_000,end:start+60_000,trial:'E02',reservoir:'R02'}]};
+  const result=analyze(rows,custom,25,7,30000);
+  assert.deepEqual(result.pairs.map(p=>p.entry_id),[3,4,5,6]);
+  assert.deepEqual(result.pairs.map(p=>p.segmento),[1,2,3,3]);
+  assert.equal(result.excluded,1);
+});

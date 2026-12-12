@@ -4,6 +4,7 @@ const Vistas = (() => {
   const initial = [{id:'AMP96',name:'Monitoreo ampliado de 96 horas',channel:'3592424',
     start:Date.parse('2026-12-03T16:13:00-05:00'),end:Date.parse('2026-12-07T16:13:00-05:00')}];
   const key = 'agua-periodos-analisis-v1';
+  const visibilityKey = 'agua-vistas-ocultas-v1/';
 
   function period(input) {
     const id=String(input?.id||'').trim().toUpperCase();
@@ -36,6 +37,34 @@ const Vistas = (() => {
   }
   function remove(storage,channel,id) {
     storage.setItem(key,JSON.stringify(read(storage).filter(p=>p.channel!==channel || p.id!==id)));
+  }
+
+  function hiddenViews(storage,channel) {
+    const saved=JSON.parse(storage.getItem(visibilityKey+channel)??'[]');
+    if (!Array.isArray(saved) || saved.some(id=>typeof id!=='string'))
+      throw new Error('La lista de vistas ocultas es inválida.');
+    return new Set(saved.filter(id=>id!=='channel'));
+  }
+
+  function setHidden(storage,channel,id,hidden) {
+    const views=hiddenViews(storage,channel);
+    if (id==='channel') throw new Error('El historial completo debe seguir disponible.');
+    if (hidden) views.add(id);
+    else views.delete(id);
+    storage.setItem(visibilityKey+channel,JSON.stringify([...views]));
+  }
+
+  function visibleViews(catalog, hidden, preferred) {
+    const views=catalog.filter(view=>view.key==='channel' || !hidden.has(view.key));
+    const selection=[preferred,'trial/E04/R04','trial/E02/R02']
+      .map(id=>views.findIndex(view=>view.key===id)).find(index=>index>=0);
+    const firstTrial=views.findIndex(view=>view.kind==='trial');
+    return {views,index:selection??Math.max(0,firstTrial)};
+  }
+
+  function trialLabel(trial,reservoir) {
+    const label=trial+' / '+reservoir;
+    return trial==='E04' && reservoir==='R04'?'Ensayo 4 ('+label+')':label;
   }
 
   function select(rows,channel,start,end) {
@@ -72,6 +101,6 @@ const Vistas = (() => {
     });
   }
 
-  return {period,read,save,remove,select,aggregate};
+  return {period,read,save,remove,hiddenViews,setHidden,visibleViews,trialLabel,select,aggregate};
 })();
 if (typeof module!=='undefined') module.exports=Vistas;

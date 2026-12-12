@@ -1,10 +1,32 @@
 const assert = require('node:assert/strict');
 const {test} = require('node:test');
-const {read,save,remove,select,aggregate} = require('../web/vistas.js');
+const {read,save,remove,hiddenViews,setHidden,visibleViews,trialLabel,select,aggregate} = require('../web/vistas.js');
 const I = require('../web/investigacion.js');
 const t = Date.parse('2026-12-06T16:13:00-05:00');
 const min = 60_000;
 const channel = '3592424';
+
+test('ocultar y recuperar una vista conserva la selección y sólo afecta al canal elegido',()=>{
+  const memory=new Map();
+  const storage={getItem:k=>memory.get(k),setItem:(k,v)=>memory.set(k,v)};
+  const e04='trial/E04/R04', e02='trial/E02/R02', period='period/AMP96';
+  const catalog=[{key:'channel',kind:'full'},{key:'trial/E01/R01',kind:'trial'},{key:e02,kind:'trial'},
+    {key:e04,kind:'trial'},{key:period,kind:'period'}];
+  const view=preferred=>visibleViews(catalog,hiddenViews(storage,channel),preferred);
+  assert.equal(trialLabel('E04','R04'),'Ensayo 4 (E04 / R04)');
+  assert.equal(view().views[view().index].key,e04);
+  setHidden(storage,channel,e04,true);
+  setHidden(storage,channel,period,true);
+  assert.deepEqual(view().views.map(v=>v.key),['channel','trial/E01/R01',e02]);
+  assert.equal(view(e04).views[view(e04).index].key,e02);
+  assert.equal(hiddenViews(storage,'42752').size,0);
+  assert.equal(read(storage).find(p=>p.id==='AMP96').id,'AMP96');
+  assert.throws(()=>setHidden(storage,channel,'channel',true),/historial completo/);
+  setHidden(storage,channel,e04,false);
+  assert(view(e02).views.some(v=>v.key===e04));
+  assert.equal(view(e02).views[view(e02).index].key,e02);
+  assert.equal(catalog.length,5);
+});
 
 test('guardar, editar y eliminar vistas superpuestas no altera los ensayos',()=>{
   const memory=new Map();
