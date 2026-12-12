@@ -2,6 +2,8 @@
 !.gitignore
 !README.md
 !ACTUALIZACION_DASHBOARD_TESIS.md
+!atc.py
+!atc_salidas.py
 !capturas/
 !capturas/*.png
 !analizar.py
@@ -28,6 +30,7 @@
 !tests/test_ensayos.py
 !tests/test_termo.py
 !tests/test_simulacion.py
+!tests/test_atc.py
 !tests/investigacion.cjs
 !tests/dashboard-tesis.cjs
 !tests/vistas.cjs
@@ -37,7 +40,9 @@
 !web/app.js
 !web/investigacion.js
 !web/vistas.js
+!web/atc.js
 !web/estilo.css
+!tests/atc.cjs
 !.github/
 !.github/workflows/
 !.github/workflows/pages.yml

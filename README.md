@@ -110,3 +110,20 @@ El CSV `datos_limpios.csv` conserva los campos de origen. El CSV `sim_modelo_pyt
 3. En GitHub, conserva `THINGSPEAK_READ_API_KEY` para 3592424. Configura el secreto `AGUA_PUBLISH_TOKEN` con el valor de `PUBLISH_TOKEN` y la variable `AGUA_CONTROL_URL` con el origen HTTPS del nuevo Worker. El servicio de programación de Pages conserva su propia configuración.
 4. Los commits que cambian las fuentes del sitio en `main` disparan Pages. En **Settings → Pages**, comprueba que el origen sea GitHub Actions. Tras configurar el Worker y sus variables, ejecuta **Actualizar monitor de agua → Run workflow** en `main`, con la hora programada vacía. Verifica las tareas **analizar** y **publicar** y abre el enlace **Gestionar ensayos**.
 5. La clasificación histórica de E02 ya se aplica a Pages. Si necesitas ajustar sus fechas, registra el mismo ID en el panel y vuelve a publicar. Una vez concluida la medición física actual, instala la aplicación nueva siguiendo la guía del ESP32 y valida la captura, incluido `SIM_TERMO`, en un canal de prueba.
+
+## Análisis retrospectivo de ATC
+
+En la rama de análisis se puede reproducir la comparación de E02 y E04 con la
+copia de `datos_limpios.csv` del canal 3592424. El comando trabaja sobre el CSV
+local y requiere una carpeta de salida nueva. Aplica el corte oficial y las
+exclusiones de E02 de `e02_tesis.json`. Para E04 usa los datos del ensayo
+disponibles en el archivo hasta el cierre configurado.
+
+```powershell
+python atc.py datos_limpios.csv --output resultados_atc --t-cal 25 --ph-iso 7
+```
+
+La opción `--cotejo-e02` recibe otro `datos_limpios.csv` histórico para verificar
+las filas de E02 que coinciden por identidad y contenido de los pares. El
+informe, los CSV y las figuras PNG/SVG separan los valores registrados y los
+valores derivados por el modelo ideal. No se necesita conexión con ThingSpeak.
